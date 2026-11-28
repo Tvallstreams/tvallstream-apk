@@ -240,7 +240,7 @@ class _PlayerPageState extends State<PlayerPage> {
     final ext = (item['container_extension'] ?? 'mp4').toString();
     final rating = (item['rating'] ?? '').toString();
     final year = (item['year'] ?? item['releaseDate'] ?? '').toString();
-    String plot = (item['plot'] ?? '').toString();
+    final plot = (item['plot'] ?? '').toString();
 
     await showDialog(
       context: context,
