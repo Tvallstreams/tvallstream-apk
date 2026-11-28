@@ -34,66 +34,53 @@ jobs:
             flutter create --platforms=android,web .
           fi
 
+      - name: Setup Android NDK 26.3 - Fix NDK 28.2 loop
+        run: |
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" || true
+          echo "ndk.dir=$ANDROID_HOME/ndk/26.3.11579264" >> android/local.properties || true
+
+      - name: Fix NDK version in Gradle
+        run: |
+          find android -name "build.gradle" -exec sed -i 's/ndkVersion.*/ndkVersion "26.3.11579264"/' {} \; || true
+          echo "NDK fixed"
+
       - name: Configure Android TV Banner, App Icon, Cleartext HTTP & Hardware MAC
         run: |
           pip install --quiet Pillow
           python3 -c '
           import os
           from PIL import Image
-
-          # 1. Banner Android TV (converte para PNG verdadeiro 320x180)
           os.makedirs("android/app/src/main/res/drawable-xhdpi", exist_ok=True)
           if os.path.exists("assets/tv_banner.png"):
               img = Image.open("assets/tv_banner.png").convert("RGBA")
               img = img.resize((320, 180), Image.Resampling.LANCZOS)
               img.save("android/app/src/main/res/drawable-xhdpi/tv_banner.png", format="PNG")
-
-          # 2. Ícone do App (converte logo.jpg para PNG verdadeiro em todas as densidades)
           if os.path.exists("assets/logo.jpg"):
               logo = Image.open("assets/logo.jpg").convert("RGBA")
-              sizes = {
-                  "mipmap-mdpi": 48,
-                  "mipmap-hdpi": 72,
-                  "mipmap-xhdpi": 96,
-                  "mipmap-xxhdpi": 144,
-                  "mipmap-xxxhdpi": 192,
-              }
+              sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
               for folder, px in sizes.items():
                   d = f"android/app/src/main/res/{folder}"
                   if os.path.isdir(d):
                       resized = logo.resize((px, px), Image.Resampling.LANCZOS)
                       resized.save(f"{d}/ic_launcher.png", format="PNG")
-
-          # 3. AndroidManifest.xml (Permissões, HTTP Cleartext para IPTV e Leanback TV)
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r") as f:
               xml = f.read()
-
-          perms = """    <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-              <uses-feature android:name="android.software.leanback" android:required="false" />
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />"""
-
+          perms = "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <uses-feature android:name=\"android.software.leanback\" android:required=\"false\" />\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\" />"
           if "android.permission.INTERNET" not in xml:
               xml = xml.replace("<application", perms + "\n    <application", 1)
-
           if "usesCleartextTraffic" not in xml:
               xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
-
           if os.path.exists("android/app/src/main/res/drawable-xhdpi/tv_banner.png") and "android:banner=" not in xml:
               xml = xml.replace("<application", "<application android:banner=\"@drawable/tv_banner\"", 1)
-
           if "LEANBACK_LAUNCHER" not in xml:
-              xml = xml.replace(
-                  "<category android:name=\"android.intent.category.LAUNCHER\"/>",
-                  "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>",
-                  1
-              )
-
+              xml = xml.replace("<category android:name=\"android.intent.category.LAUNCHER\"/>", "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>", 1)
           with open(manifest_path, "w") as f:
               f.write(xml)
           '
 
+      - name: Configure MainActivity for Hardware MAC
+        run: |
           MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
           if [ -n "$MAIN_KT" ]; then
             PKG_LINE=$(head -n 1 "$MAIN_KT")
@@ -125,7 +112,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Android APK
-        run: flutter build apk --release
+        run: flutter build apk --release --no-tree-shake-icons
 
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
