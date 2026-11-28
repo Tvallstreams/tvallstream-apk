@@ -34,12 +34,86 @@ jobs:
             flutter create --platforms=android,web .
           fi
 
-      - name: Configure Android TV Banner, App Icon & Hardware MAC
+      - name: Configure Android TV Banner, App Icon, Cleartext HTTP & Hardware MAC
         run: |
-          pip install -q Pillow
-          mkdir -p android/app/src/main/res/drawable-xhdpi
-          python3 -c 'import glob, os; from PIL import Image; Image.open("assets/tv_banner.png").convert("RGBA").resize((320, 180)).save("android/app/src/main/res/drawable-xhdpi/tv_banner.png", format="PNG") if os.path.exists("assets/tv_banner.png") else None; logo = Image.open("assets/logo.jpg").convert("RGBA") if os.path.exists("assets/logo.jpg") else None; [logo.resize((192, 192)).save(os.path.join(d, "ic_launcher.png"), format="PNG") for d in glob.glob("android/app/src/main/res/mipmap-*") if logo and os.path.isdir(d)]'
-          python3 -c 'import glob; p = "android/app/src/main/AndroidManifest.xml"; xml = open(p).read(); xml = xml.replace("<application", "<uses-feature android:name=\"android.software.leanback\" android:required=\"false\" />\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\" />\n    <application android:banner=\"@drawable/tv_banner\"", 1).replace("<category android:name=\"android.intent.category.LAUNCHER\"/>", "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>", 1) if "LEANBACK_LAUNCHER" not in xml else xml; open(p, "w").write(xml); kts = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True); pkg = open(kts[0]).readline().strip() if kts else ""; open(kts[0], "w").write(pkg + "\n\nimport android.provider.Settings\nimport io.flutter.embedding.android.FlutterActivity\nimport io.flutter.embedding.engine.FlutterEngine\nimport io.flutter.plugin.common.MethodChannel\n\nclass MainActivity: FlutterActivity() {\n    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n        super.configureFlutterEngine(flutterEngine)\n        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, \"com.tvallstream/device\").setMethodCallHandler { call, result ->\n            if (call.method == \"getAndroidId\") {\n                val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: \"\"\n                result.success(id)\n            } else {\n                result.notImplemented()\n            }\n        }\n    }\n}\n") if kts else None'
+          python3 -c '
+          import os, shutil
+
+          # 1. Banner e Ícone (garante PNG válido usando imagemagick/convert ou cópia segura)
+          os.makedirs("android/app/src/main/res/drawable-xhdpi", exist_ok=True)
+          if os.path.exists("assets/tv_banner.png"):
+              os.system("convert assets/tv_banner.png -resize 320x180! PNG32:android/app/src/main/res/drawable-xhdpi/tv_banner.png || cp assets/tv_banner.png android/app/src/main/res/drawable-xhdpi/tv_banner.png")
+
+          if os.path.exists("assets/logo.jpg"):
+              sizes = {
+                  "mipmap-mdpi": "48x48",
+                  "mipmap-hdpi": "72x72",
+                  "mipmap-xhdpi": "96x96",
+                  "mipmap-xxhdpi": "144x144",
+                  "mipmap-xxxhdpi": "192x192",
+              }
+              for folder, size in sizes.items():
+                  d = f"android/app/src/main/res/{folder}"
+                  if os.path.isdir(d):
+                      out_png = f"{d}/ic_launcher.png"
+                      os.system(f"convert assets/logo.jpg -resize {size}! PNG32:{out_png}")
+
+          # 2. AndroidManifest.xml (Permissões, HTTP Cleartext para IPTV e Leanback TV)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r") as f:
+              xml = f.read()
+
+          perms = """    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />"""
+
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace("<application", perms + "\n    <application", 1)
+
+          if "usesCleartextTraffic" not in xml:
+              xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
+
+          if os.path.exists("android/app/src/main/res/drawable-xhdpi/tv_banner.png") and "android:banner=" not in xml:
+              xml = xml.replace("<application", "<application android:banner=\"@drawable/tv_banner\"", 1)
+
+          if "LEANBACK_LAUNCHER" not in xml:
+              xml = xml.replace(
+                  "<category android:name=\"android.intent.category.LAUNCHER\"/>",
+                  "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>",
+                  1
+              )
+
+          with open(manifest_path, "w") as f:
+              f.write(xml)
+          '
+
+          MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
+          if [ -n "$MAIN_KT" ]; then
+            PKG_LINE=$(head -n 1 "$MAIN_KT")
+            cat << EOF > "$MAIN_KT"
+          $PKG_LINE
+
+          import android.provider.Settings
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity: FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.tvallstream/device").setMethodCallHandler { call, result ->
+                      if (call.method == "getAndroidId") {
+                          val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+                          result.success(id)
+                      } else {
+                          result.notImplemented()
+                      }
+                  }
+              }
+          }
+          EOF
+          fi
 
       - name: Install dependencies
         run: flutter pub get
