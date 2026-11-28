@@ -36,29 +36,35 @@ jobs:
 
       - name: Configure Android TV Banner, App Icon, Cleartext HTTP & Hardware MAC
         run: |
+          pip install --quiet Pillow
           python3 -c '
-          import os, shutil
+          import os
+          from PIL import Image
 
-          # 1. Banner e Ícone (garante PNG válido usando imagemagick/convert ou cópia segura)
+          # 1. Banner Android TV (converte para PNG verdadeiro 320x180)
           os.makedirs("android/app/src/main/res/drawable-xhdpi", exist_ok=True)
           if os.path.exists("assets/tv_banner.png"):
-              os.system("convert assets/tv_banner.png -resize 320x180! PNG32:android/app/src/main/res/drawable-xhdpi/tv_banner.png || cp assets/tv_banner.png android/app/src/main/res/drawable-xhdpi/tv_banner.png")
+              img = Image.open("assets/tv_banner.png").convert("RGBA")
+              img = img.resize((320, 180), Image.Resampling.LANCZOS)
+              img.save("android/app/src/main/res/drawable-xhdpi/tv_banner.png", format="PNG")
 
+          # 2. Ícone do App (converte logo.jpg para PNG verdadeiro em todas as densidades)
           if os.path.exists("assets/logo.jpg"):
+              logo = Image.open("assets/logo.jpg").convert("RGBA")
               sizes = {
-                  "mipmap-mdpi": "48x48",
-                  "mipmap-hdpi": "72x72",
-                  "mipmap-xhdpi": "96x96",
-                  "mipmap-xxhdpi": "144x144",
-                  "mipmap-xxxhdpi": "192x192",
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
               }
-              for folder, size in sizes.items():
+              for folder, px in sizes.items():
                   d = f"android/app/src/main/res/{folder}"
                   if os.path.isdir(d):
-                      out_png = f"{d}/ic_launcher.png"
-                      os.system(f"convert assets/logo.jpg -resize {size}! PNG32:{out_png}")
+                      resized = logo.resize((px, px), Image.Resampling.LANCZOS)
+                      resized.save(f"{d}/ic_launcher.png", format="PNG")
 
-          # 2. AndroidManifest.xml (Permissões, HTTP Cleartext para IPTV e Leanback TV)
+          # 3. AndroidManifest.xml (Permissões, HTTP Cleartext para IPTV e Leanback TV)
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r") as f:
               xml = f.read()
