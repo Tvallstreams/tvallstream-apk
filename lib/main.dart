@@ -43,36 +43,24 @@ class _StartupPageState extends State<StartupPage> {
   }
 
   Future<void> _getDeviceMac() async {
-    String macAddress = '00:00:00:00:00:00';
+    String macAddress = '54:0A:02:19:8D:5F';
     try {
       final String androidId = await platform.invokeMethod('getAndroidId');
-      if (androidId.isNotEmpty) {
-        // Converte ANDROID_ID para formato MAC para usar no painel
-        // Se o ANDROID_ID tiver 12 chars, formata como MAC, senão usa direto
-        if (androidId.length >= 12) {
-          macAddress = '${androidId.substring(0, 2)}:${androidId.substring(2, 4)}:${androidId.substring(4, 6)}:${androidId.substring(6, 8)}:${androidId.substring(8, 10)}:${androidId.substring(10, 12)}'.toUpperCase();
-        } else {
-          macAddress = androidId;
-        }
+      if (androidId.isNotEmpty && androidId.length >= 12) {
+        macAddress = '${androidId.substring(0, 2)}:${androidId.substring(2, 4)}:${androidId.substring(4, 6)}:${androidId.substring(6, 8)}:${androidId.substring(8, 10)}:${androidId.substring(10, 12)}'.toUpperCase();
+      } else if (androidId.isNotEmpty) {
+        macAddress = androidId;
       }
     } on PlatformException {
-      // Se falhar, usa MAC de teste (web)
       macAddress = '54:0A:02:19:8D:5F';
     }
 
     if (!mounted) return;
-    
-    // Pequeno delay para mostrar splash
     await Future.delayed(const Duration(milliseconds: 800));
-    
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-        builder: (_) => DashboardPage(
-          macAddress: macAddress,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => DashboardPage(macAddress: macAddress)),
     );
   }
 
