@@ -21,6 +21,35 @@ jobs:
           flutter-version: '3.22.0'
           channel: 'stable'
 
+      - name: Fix unsupported Gradle project
+        run: |
+          # Recria a pasta android com Gradle novo que o Flutter 3.22 aceita
+          flutter create --platforms=android --org com.example.tvallstream --project-name tvallstream_apk . --overwrite
+          # Volta a pôr o MethodChannel para ler MAC real da box
+          MAIN_FILE=$(find android -name "MainActivity.kt" | head -n 1)
+          cat > "$MAIN_FILE" <<'KOTLIN'
+          package com.example.tvallstream_apk
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import android.provider.Settings
+          class MainActivity: FlutterActivity() {
+              private val CHANNEL = "com.tvallstream/device"
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+                      if (call.method == "getAndroidId") {
+                          val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                          result.success(androidId)
+                      } else {
+                          result.notImplemented()
+                      }
+                  }
+              }
+          }
+          KOTLIN
+          cat "$MAIN_FILE"
+
       - name: Get dependencies
         run: flutter pub get
 
