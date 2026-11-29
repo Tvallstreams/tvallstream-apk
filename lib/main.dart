@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dashboard_page.dart';
+import 'home_page_tv_final.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +60,7 @@ class _StartupPageState extends State<StartupPage> {
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => DashboardPage(macAddress: macAddress)),
+      MaterialPageRoute(builder: (_) => HomePage(macAddress: macAddress)),
     );
   }
 
