@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'welcome_page_check_mac.dart';
+import 'welcome_page_final_fixed.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,11 +16,11 @@ class TvAllStreamApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0A0A0A),
-        primaryColor: const Color(0xFFC5A000),
+        scaffoldBackgroundColor: Color(0xFF0A0A0A),
+        primaryColor: Color(0xFFC5A000),
         useMaterial3: true,
       ),
-      home: const StartupPageWithWelcomeCheck(),
+      home: const StartupFixed(),
     );
   }
 }
