@@ -24,14 +24,25 @@ jobs:
           flutter-version: '3.22.0'
           channel: 'stable'
 
-      - name: Fix Gradle and recreate android folder correctly
+      - name: Fix Gradle without overwriting Dart code
         run: |
-          # Apaga android antigo com pacote errado tvallstream_apk
+          # BACKUP do teu codigo real antes do flutter create - MUITO IMPORTANTE
+          mkdir -p /tmp/backup_lib
+          cp -r lib/* /tmp/backup_lib/ 2>/dev/null || true
+          cp pubspec.yaml /tmp/backup_pubspec.yaml 2>/dev/null || true
+          echo "Backup feito:"
+          ls -la /tmp/backup_lib/
+          # Apaga android antigo com pacote errado
           rm -rf android
-          # Recria com pacote correto com.example.tvallstream (o original do FlutterFlow)
+          # Recria so android, mas NAO deixa apagar lib/main.dart
           flutter create --platforms=android --org com.example --project-name tvallstream --overwrite .
+          # RESTAURA o teu codigo real (TvAllStream premium) - corrige o Flutter Demo
+          cp -r /tmp/backup_lib/* lib/
+          cp /tmp/backup_pubspec.yaml pubspec.yaml 2>/dev/null || true
+          echo "Depois de restaurar:"
+          head -n 20 lib/main.dart
+          # MainActivity com MAC que muda perante o aparelho
           MAIN_FILE="android/app/src/main/kotlin/com/example/tvallstream/MainActivity.kt"
-          echo "Main file is $MAIN_FILE"
           mkdir -p $(dirname "$MAIN_FILE")
           cat > "$MAIN_FILE" <<'KOTLIN'
           package com.example.tvallstream
@@ -54,11 +65,9 @@ jobs:
               }
           }
           KOTLIN
-          # Adiciona permissao INTERNET e cleartext para IPTV funcionar na box
+          # INTERNET + cleartext para IPTV
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application android:usesCleartextTraffic="true"/' "$MANIFEST" || true
-          cat "$MAIN_FILE"
-          cat "$MANIFEST" | head -n 20
 
       - name: Get dependencies
         run: flutter pub get
