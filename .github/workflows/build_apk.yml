@@ -5,132 +5,92 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: true
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Create Android platform files if missing
+      - name: Install NDK 26.3 and fix version
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android,web .
+          sdkmanager --install "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          # Força o projeto a usar NDK 26.3 e remove qualquer referencia a r28c
+          if [ -f android/app/build.gradle ]; then
+            sed -i "s/ndkVersion.*/ndkVersion \"26.3.11579264\"/" android/app/build.gradle || true
+          fi
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i "s/ndkVersion.*/ndkVersion = \"26.3.11579264\"/" android/app/build.gradle.kts || true
+          fi
+          if [ -f android/local.properties ]; then
+            echo "ndk.dir=$ANDROID_HOME/ndk/26.3.11579264" >> android/local.properties
           fi
 
-      - name: Setup Android NDK 26.3 - Fix NDK 28.2 loop
+      - name: Fix MainActivity.kt for MAC reading
         run: |
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" || true
-          echo "ndk.dir=$ANDROID_HOME/ndk/26.3.11579264" >> android/local.properties || true
-
-      - name: Fix NDK version in Gradle
-        run: |
-          find android -name "build.gradle" -exec sed -i 's/ndkVersion.*/ndkVersion "26.3.11579264"/' {} \; || true
-          echo "NDK fixed"
-
-      - name: Configure Android TV Banner, App Icon, Cleartext HTTP & Hardware MAC
-        run: |
-          pip install --quiet Pillow
-          python3 -c '
-          import os
-          from PIL import Image
-          os.makedirs("android/app/src/main/res/drawable-xhdpi", exist_ok=True)
-          if os.path.exists("assets/tv_banner.png"):
-              img = Image.open("assets/tv_banner.png").convert("RGBA")
-              img = img.resize((320, 180), Image.Resampling.LANCZOS)
-              img.save("android/app/src/main/res/drawable-xhdpi/tv_banner.png", format="PNG")
-          if os.path.exists("assets/logo.jpg"):
-              logo = Image.open("assets/logo.jpg").convert("RGBA")
-              sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
-              for folder, px in sizes.items():
-                  d = f"android/app/src/main/res/{folder}"
-                  if os.path.isdir(d):
-                      resized = logo.resize((px, px), Image.Resampling.LANCZOS)
-                      resized.save(f"{d}/ic_launcher.png", format="PNG")
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          with open(manifest_path, "r") as f:
-              xml = f.read()
-          perms = "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <uses-feature android:name=\"android.software.leanback\" android:required=\"false\" />\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\" />"
-          if "android.permission.INTERNET" not in xml:
-              xml = xml.replace("<application", perms + "\n    <application", 1)
-          if "usesCleartextTraffic" not in xml:
-              xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
-          if os.path.exists("android/app/src/main/res/drawable-xhdpi/tv_banner.png") and "android:banner=" not in xml:
-              xml = xml.replace("<application", "<application android:banner=\"@drawable/tv_banner\"", 1)
-          if "LEANBACK_LAUNCHER" not in xml:
-              xml = xml.replace("<category android:name=\"android.intent.category.LAUNCHER\"/>", "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>", 1)
-          with open(manifest_path, "w") as f:
-              f.write(xml)
-          '
-
-      - name: Configure MainActivity for Hardware MAC
-        run: |
-          MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
-          if [ -n "$MAIN_KT" ]; then
-            PKG_LINE=$(head -n 1 "$MAIN_KT")
-            cat << EOF > "$MAIN_KT"
-          $PKG_LINE
-
-          import android.provider.Settings
+          MAIN_FILE="android/app/src/main/kotlin/com/example/tvallstream/MainActivity.kt"
+          if [ ! -f "$MAIN_FILE" ]; then
+            MAIN_FILE=$(find android -name "MainActivity.kt" | head -n 1)
+          fi
+          if [ -f "$MAIN_FILE" ]; then
+            echo "Fixing $MAIN_FILE for MethodChannel"
+            cat > "$MAIN_FILE" <<'KOTLIN'
+          package com.example.tvallstream
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
-
+          import android.provider.Settings
           class MainActivity: FlutterActivity() {
+              private val CHANNEL = "com.tvallstream/device"
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.tvallstream/device").setMethodCallHandler { call, result ->
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
                       if (call.method == "getAndroidId") {
-                          val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: ""
-                          result.success(id)
+                          val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                          result.success(androidId)
                       } else {
                           result.notImplemented()
                       }
                   }
               }
           }
-          EOF
+          KOTLIN
           fi
 
-      - name: Install dependencies
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.22.0'
+          channel: 'stable'
+
+      - name: Get dependencies
         run: flutter pub get
 
-      - name: Build Android APK
+      - name: Build APK
         run: flutter build apk --release --no-tree-shake-icons
 
+      - name: Build Web Preview
+        run: flutter build web --release --base-href /tvallstream-apk/ --no-tree-shake-icons
+
       - name: Publish APK to Release
-        uses: softprops/action-gh-release@v2
+        if: success()
+        uses: softprops/action-gh-release@v1
         with:
           tag_name: v1.0.0
-          name: TVAllstream APK v1.0.0
           files: build/app/outputs/flutter-apk/app-release.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build Web Preview
-        run: |
-          flutter config --enable-web
-          flutter create --platforms=web .
-          flutter build web --release --base-href "/tvallstream-apk/"
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Deploy Web Preview to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+        if: success()
+        uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./build/web
