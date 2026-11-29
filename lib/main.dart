@@ -1,358 +1,549 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dashboard_page.dart';
+import 'package:video_player/video_player.dart';
+import 'main.dart';
 
-const String kSupabaseUrl = 'https://' 'tvallstream-proxy.abiliorr.workers.dev/db';
-const String kSupabaseAnonKey = 'sb_publishable_Q5jTnbrCs-dRi4PzrCHohA_wHYqSsYz';
-
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(const TvAllStreamApp());
-}
-
-class TvAllStreamApp extends StatelessWidget {
-  const TvAllStreamApp({super.key});
+class PlayerPage extends StatefulWidget {
+  final Map<String, dynamic> account;
+  final String initialAction;
+  const PlayerPage({
+    super.key,
+    required this.account,
+    this.initialAction = 'get_live_streams',
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TvAllStream TV',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0B0D17),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF6352FF),
-          secondary: Color(0xFF00D2FF),
-        ),
-      ),
-      home: const HomePage(),
-    );
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  VideoPlayerController? _videoController;
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _osdTimer;
+
+  late String tipoAtual;
+  List<dynamic> categorias = [];
+  String categoriaSelecionada = 'ALL';
+  List<dynamic> itens = [];
+  String filtroBusca = '';
+
+  bool carregandoLista = true;
+  bool carregandoVideo = false;
+  bool isFullScreen = false;
+  bool showOsd = true;
+
+  String? selectedId;
+  String tituloAtual = '';
+  String? erroVideo;
+  String? erroLista;
+
+  String get dnsUrl =>
+      (widget.account['dns_url'] ?? '').toString().replaceAll(RegExp(r'/$'), '');
+  String get username => (widget.account['username'] ?? '').toString();
+  String get password => (widget.account['password'] ?? '').toString();
+
+  Map<String, String> get _headers => const {
+        'User-Agent': 'IPTV Smarters Player',
+        'Accept': 'application/json',
+      };
+
+  List<dynamic> get itensFiltrados {
+    return itens.where((raw) {
+      final item = raw as Map<String, dynamic>;
+      if (categoriaSelecionada != 'ALL' &&
+          (item['category_id'] ?? '').toString() != categoriaSelecionada) {
+        return false;
+      }
+      if (filtroBusca.isNotEmpty &&
+          !(item['name'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains(filtroBusca.toLowerCase())) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
-}
-
-class AppLogo extends StatelessWidget {
-  final double size;
-  const AppLogo({super.key, this.size = 96});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.22),
-      child: Image.asset(
-        'assets/logo.jpg',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-      ),
-    );
-  }
-}
-
-class HomePage extends StatefulWidget {
-  const HomePage({super.key});
-
-  @override
-  State<HomePage> createState() => _HomePageState();
-}
-
-class _HomePageState extends State<HomePage> {
-  static const _deviceChannel = MethodChannel('com.tvallstream/device');
-  String macAddress = 'Gerando MAC...';
-  bool loading = false;
-  bool connectFocused = false;
-  bool manualFocused = false;
-  String? errorMsg;
 
   @override
   void initState() {
     super.initState();
-    _loadOrGenerateMac();
+    tipoAtual = widget.initialAction;
+    _carregarSecao(tipoAtual);
   }
 
-  String _macFromHardwareId(String rawId) {
-    final clean = rawId.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
-    if (clean.length < 12) return '';
-    final hex12 = clean.substring(0, 12);
-    return List.generate(6, (i) => hex12.substring(i * 2, i * 2 + 2)).join(':');
+  @override
+  void dispose() {
+    _osdTimer?.cancel();
+    _searchController.dispose();
+    _videoController?.dispose();
+    super.dispose();
   }
 
-  String _randomMac() {
-    final rnd = Random();
-    const hex = '0123456789ABCDEF';
-    return List.generate(6, (_) => '${hex[rnd.nextInt(16)]}${hex[rnd.nextInt(16)]}').join(':');
+  void _triggerOsd() {
+    setState(() => showOsd = true);
+    _osdTimer?.cancel();
+    _osdTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && isFullScreen) setState(() => showOsd = false);
+    });
   }
 
-  Future<void> _loadOrGenerateMac() async {
-    try {
-      final androidId = await _deviceChannel.invokeMethod<String>('getAndroidId');
-      if (androidId != null && androidId.isNotEmpty) {
-        final fixedMac = _macFromHardwareId(androidId);
-        if (fixedMac.isNotEmpty) {
-          if (mounted) setState(() => macAddress = fixedMac);
-          return;
-        }
-      }
-    } catch (_) {}
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      String? saved = prefs.getString('device_mac');
-      if (saved == null || saved.isEmpty) {
-        saved = _randomMac();
-        await prefs.setString('device_mac', saved);
-      }
-      if (mounted) setState(() => macAddress = saved!);
-    } catch (_) {
-      if (mounted) setState(() => macAddress = _randomMac());
+  void _entrarTelaCheia() {
+    if (_videoController == null || !_videoController!.value.isInitialized) {
+      return;
     }
+    setState(() => isFullScreen = true);
+    _triggerOsd();
   }
 
-  Future<void> _connectWithMac() async {
-    if (macAddress.isEmpty || macAddress.startsWith('Gerando')) return;
+  void _sairTelaCheia() {
+    _osdTimer?.cancel();
     setState(() {
-      loading = true;
-      errorMsg = null;
+      isFullScreen = false;
+      showOsd = true;
+    });
+  }
+
+  String _categoryActionFor(String streamAction) {
+    if (streamAction == 'get_vod_streams') return 'get_vod_categories';
+    if (streamAction == 'get_series') return 'get_series_categories';
+    return 'get_live_categories';
+  }
+
+  Future<void> _carregarSecao(String action) async {
+    setState(() {
+      tipoAtual = action;
+      carregandoLista = true;
+      erroLista = null;
+      categorias = [];
+      categoriaSelecionada = 'ALL';
+      itens = [];
+      filtroBusca = '';
+      _searchController.clear();
     });
 
     try {
-      final uri = Uri.parse(
-        '$kSupabaseUrl/rest/v1/mac_users?mac_address=eq.${Uri.encodeComponent(macAddress)}&select=*',
+      final catAction = _categoryActionFor(action);
+      final catUrl = Uri.parse(
+        '$dnsUrl/player_api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}&action=$catAction',
       );
-      final res = await http.get(uri, headers: {
-        'apikey': kSupabaseAnonKey,
-        'Authorization': 'Bearer $kSupabaseAnonKey',
-      });
+      final streamUrl = Uri.parse(
+        '$dnsUrl/player_api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}&action=$action',
+      );
 
-      if (res.statusCode == 200) {
-        final List data = jsonDecode(res.body);
-        if (data.isNotEmpty) {
-          final user = data.first as Map<String, dynamic>;
-          if (!mounted) return;
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => DashboardPage(account: user, macAddress: macAddress)),
-          );
+      final results = await Future.wait([
+        http.get(catUrl, headers: _headers),
+        http.get(streamUrl, headers: _headers),
+      ]);
+      if (results.first.statusCode == 200) {
+        final decodedCats = jsonDecode(results.first.body);
+        if (decodedCats is List) categorias = decodedCats;
+      }
+      if (results.last.statusCode == 200) {
+        final decoded = jsonDecode(results.last.body);
+        if (decoded is List) {
+          setState(() => itens = decoded);
         } else {
-          setState(() => errorMsg = 'MAC não ativado. Informe o MAC ao seu provedor ou adicione uma playlist.');
+          setState(() => erroLista = 'Resposta inesperada do servidor');
         }
       } else {
-        setState(() => errorMsg = 'Erro no servidor (${res.statusCode})');
+        setState(
+          () => erroLista = 'Erro HTTP ${results.last.statusCode} ao buscar lista',
+        );
       }
-    } catch (_) {
-      setState(() => errorMsg = 'Sem conexão com a internet. Verifique a rede.');
+    } catch (e) {
+      setState(() => erroLista = 'Erro de rede: $e');
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) setState(() => carregandoLista = false);
     }
   }
 
-  Future<void> _openManualLoginDialog() async {
-    final titleCtrl = TextEditingController(text: 'Minha Playlist');
-    final dnsCtrl = TextEditingController();
-    final userCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-
-    await showDialog(
+  Future<void> _abrirSerie(Map<String, dynamic> serie) async {
+    final seriesId = (serie['series_id'] ?? '').toString();
+    final nomeSerie = (serie['name'] ?? 'Série').toString();
+    showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF151828),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final url = Uri.parse(
+        '$dnsUrl/player_api.php?username=${Uri.encodeComponent(username)}&password=${Uri.encodeComponent(password)}&action=get_series_info&series_id=$seriesId',
+      );
+      final res = await http.get(url, headers: _headers);
+      if (!mounted) return;
+      Navigator.pop(context);
+      if (res.statusCode != 200) return;
+
+      final data = jsonDecode(res.body);
+      final episodesMap = (data is Map && data['episodes'] is Map)
+          ? data['episodes'] as Map<String, dynamic>
+          : <String, dynamic>{};
+      if (episodesMap.isEmpty) return;
+
+      final seasons = episodesMap.keys.toList();
+      String selectedSeason = seasons.first;
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final epList = (episodesMap[selectedSeason] as List?) ?? [];
+            return AlertDialog(
+              backgroundColor: const Color(0xFF151828),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      nomeSerie,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  DropdownButton<String>(
+                    value: selectedSeason,
+                    dropdownColor: const Color(0xFF23273D),
+                    items: seasons
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s,
+                            child: Text('Temporada $s'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setModalState(() => selectedSeason = val);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 520,
+                height: 320,
+                child: ListView.builder(
+                  itemCount: epList.length,
+                  itemBuilder: (_, idx) {
+                    final ep = epList[idx] as Map<String, dynamic>;
+                    final epNum = (ep['episode_num'] ?? (idx + 1)).toString();
+                    final epTitle =
+                        (ep['title'] ?? 'Episódio $epNum').toString();
+                    final epId = (ep['id'] ?? '').toString();
+                    final ext = (ep['container_extension'] ?? 'mp4').toString();
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: const Color(0xFF6352FF),
+                        child: Text(
+                          epNum,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        epTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _reproduzirUrl(
+                          id: seriesId,
+                          nome: '$nomeSerie - T$selectedSeason:E$epNum',
+                          streamUrl:
+                              '$dnsUrl/series/$username/$password/$epId.$ext',
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Fechar'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } catch (_) {
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
+  Future<void> _tocarItem(Map<String, dynamic> item) async {
+    if (tipoAtual == 'get_series') {
+      await _abrirSerie(item);
+      return;
+    }
+    final id = (item['stream_id'] ?? '').toString();
+    final nome = (item['name'] ?? '').toString();
+    final ext = (item['container_extension'] ?? 'mp4').toString();
+    if (selectedId == id &&
+        _videoController != null &&
+        _videoController!.value.isInitialized) {
+      _entrarTelaCheia();
+      return;
+    }
+    final streamUrl = tipoAtual == 'get_live_streams'
+        ? '$dnsUrl/live/$username/$password/$id.m3u8'
+        : '$dnsUrl/movie/$username/$password/$id.$ext';
+    await _reproduzirUrl(id: id, nome: nome, streamUrl: streamUrl);
+  }
+
+  Future<void> _reproduzirUrl({
+    required String id,
+    required String nome,
+    required String streamUrl,
+  }) async {
+    setState(() {
+      selectedId = id;
+      tituloAtual = nome;
+      carregandoVideo = true;
+      erroVideo = null;
+    });
+    final oldVideo = _videoController;
+    _videoController = null;
+    await oldVideo?.dispose();
+
+    try {
+      final vc = VideoPlayerController.networkUrl(Uri.parse(streamUrl), httpHeaders: const {'User-Agent': 'IPTV Smarters Player'});
+      await vc.initialize();
+      await vc.play();
+      if (!mounted) {
+        await vc.dispose();
+        return;
+      }
+      setState(() {
+        _videoController = vc;
+        carregandoVideo = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          carregandoVideo = false;
+          erroVideo = 'Erro ao abrir stream: $e';
+        });
+      }
+    }
+  }
+
+  Widget _buildTabButton(String label, String action) {
+    final active = tipoAtual == action;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          height: 36,
+          child: ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor: active ? const Color(0xFF6352FF) : const Color(0xFF232742),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => _carregarSecao(action),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVideoArea() {
+    final vc = _videoController;
+    return GestureDetector(
+      onTap: () {
+        if (isFullScreen) {
+          _triggerOsd();
+        } else if (vc != null && vc.value.isInitialized) {
+          _entrarTelaCheia();
+        }
+      },
+      child: Container(
+        color: Colors.black,
+        child: Stack(
           children: [
-            Icon(Icons.playlist_add_rounded, color: Color(0xFF6352FF)),
-            SizedBox(width: 10),
-            Text('Adicionar Playlist (Xtream API)', style: TextStyle(color: Colors.white, fontSize: 18)),
+            Center(
+              child: carregandoVideo
+                  ? const CircularProgressIndicator()
+                  : erroVideo != null
+                      ? Padding(padding: const EdgeInsets.all(16), child: Text(erroVideo!, style: const TextStyle(color: Colors.redAccent)))
+                      : (vc != null && vc.value.isInitialized)
+                          ? AspectRatio(aspectRatio: vc.value.aspectRatio > 0 ? vc.value.aspectRatio : 16 / 9, child: VideoPlayer(vc))
+                          : const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.ondemand_video_rounded, size: 54, color: Colors.white24),
+                                SizedBox(height: 10),
+                                Text('Selecione um título ao lado para iniciar', style: TextStyle(color: Colors.white54)),
+                              ],
+                            ),
+            ),
+            if (vc != null && vc.value.isInitialized && (!isFullScreen || showOsd))
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  color: const Color(0xCC141726),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(vc.value.isPlaying ? Icons.pause : Icons.play_arrow, color: Colors.white),
+                        onPressed: () {
+                          setState(() => vc.value.isPlaying ? vc.pause() : vc.play());
+                          if (isFullScreen) _triggerOsd();
+                        },
+                      ),
+                      Expanded(child: Text(tituloAtual, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                      IconButton(
+                        tooltip: isFullScreen ? 'Sair da tela cheia' : 'Tela cheia',
+                        icon: Icon(isFullScreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white, size: 28),
+                        onPressed: () => isFullScreen ? _sairTelaCheia() : _entrarTelaCheia(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Nome da Lista')),
-                const SizedBox(height: 10),
-                TextField(controller: dnsCtrl, decoration: const InputDecoration(labelText: 'URL do Servidor (ex: http://servidor.com:8080)')),
-                const SizedBox(height: 10),
-                TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Usuário')),
-                const SizedBox(height: 10),
-                TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Senha')),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6352FF)),
-            onPressed: () {
-              if (dnsCtrl.text.trim().isEmpty || userCtrl.text.trim().isEmpty || passCtrl.text.trim().isEmpty) return;
-              final customAccount = {
-                'title': titleCtrl.text.trim().isEmpty ? 'Minha Playlist' : titleCtrl.text.trim(),
-                'dns_url': dnsCtrl.text.trim(),
-                'username': userCtrl.text.trim(),
-                'password': passCtrl.text.trim(),
-              };
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => DashboardPage(account: customAccount, macAddress: macAddress)),
-              );
-            },
-            child: const Text('Entrar', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.25),
-            radius: 1.3,
-            colors: [Color(0xFF201C52), Color(0xFF0E101C), Color(0xFF07080F)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+    final lista = itensFiltrados;
+    return PopScope(
+      canPop: !isFullScreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isFullScreen) _sairTelaCheia();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0B0D17),
+        body: isFullScreen
+            ? _buildVideoArea()
+            : Row(
                 children: [
                   Container(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 24),
-                    decoration: BoxDecoration(
-                      color: const Color(0xEB141726),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: const Color(0x4D6352FF), width: 1.5),
-                      boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 36, offset: Offset(0, 16))],
-                    ),
+                    width: 345,
+                    color: const Color(0xFF121524),
+                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const AppLogo(size: 104),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'SMART MEDIA & STREAMING PLAYER',
-                          style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 2.2),
-                        ),
-                        const SizedBox(height: 18),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0B0E18),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white10),
-                          ),
-                          child: Column(
-                            children: [
-                              const Text('ENDEREÇO MAC DO DISPOSITIVO', style: TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-                              const SizedBox(height: 4),
-                              SelectableText(macAddress, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 3, color: Colors.white)),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        if (errorMsg != null) ...[
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.redAccent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4)),
-                            ),
-                            child: Text(errorMsg!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
                         Row(
                           children: [
-                            Expanded(
-                              flex: 3,
-                              child: SizedBox(
-                                height: 50,
-                                child: ElevatedButton(
-                                  autofocus: true,
-                                  onFocusChange: (f) => setState(() => connectFocused = f),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF6352FF),
-                                    foregroundColor: Colors.white,
-                                    side: BorderSide(color: connectFocused ? Colors.white : Colors.transparent, width: 2.5),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
-                                  onPressed: loading ? null : _connectWithMac,
-                                  child: loading
-                                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                                      : const Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.play_circle_fill_rounded, size: 22),
-                                            SizedBox(width: 8),
-                                            Text('CONECTAR', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                          ],
-                                        ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 2,
-                              child: SizedBox(
-                                height: 50,
-                                child: OutlinedButton(
-                                  onFocusChange: (f) => setState(() => manualFocused = f),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    backgroundColor: const Color(0xFF1A1E33),
-                                    side: BorderSide(color: manualFocused ? Colors.white : Colors.white24, width: manualFocused ? 2.5 : 1),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
-                                  onPressed: loading ? null : _openManualLoginDialog,
-                                  child: const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(Icons.playlist_add_rounded, size: 20),
-                                      SizedBox(width: 6),
-                                      Text('PLAYLIST', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
+                            IconButton(padding: EdgeInsets.zero, constraints: const BoxConstraints(), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white70, size: 22), onPressed: () => Navigator.pop(context)),
+                            const SizedBox(width: 8),
+                            const AppLogo(size: 26),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text('TvAllStream (${lista.length})', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _buildTabButton('Ao Vivo', 'get_live_streams'),
+                            _buildTabButton('Filmes', 'get_vod_streams'),
+                            _buildTabButton('Séries', 'get_series'),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        if (categorias.isNotEmpty)
+                          Container(
+                            height: 38,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(color: const Color(0xFF1A1E33), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white12)),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                isExpanded: true,
+                                value: categoriaSelecionada,
+                                dropdownColor: const Color(0xFF1A1E33),
+                                style: const TextStyle(color: Colors.white, fontSize: 13),
+                                items: [
+                                  const DropdownMenuItem(value: 'ALL', child: Text('Todas as Categorias')),
+                                  ...categorias.map((c) {
+                                    final map = c as Map<String, dynamic>;
+                                    return DropdownMenuItem(value: (map['category_id'] ?? '').toString(), child: Text((map['category_name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis));
+                                  }),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null) setState(() => categoriaSelecionada = val);
+                                },
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          height: 36,
+                          child: TextField(
+                            controller: _searchController,
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: 'Buscar canal, filme ou série...',
+                              hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                              prefixIcon: const Icon(Icons.search, size: 18, color: Colors.white54),
+                              suffixIcon: filtroBusca.isNotEmpty
+                                  ? IconButton(
+                                      padding: EdgeInsets.zero,
+                                      icon: const Icon(Icons.close, size: 16, color: Colors.white54),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => filtroBusca = '');
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: const Color(0xFF1A1E33),
+                              contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+                            ),
+                            onChanged: (val) => setState(() => filtroBusca = val),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: carregandoLista
+                              ? const Center(child: CircularProgressIndicator())
+                              : erroLista != null
+                                  ? Padding(padding: const EdgeInsets.all(12), child: Text(erroLista!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)))
+                                  : ListView.builder(
+                                      itemCount: lista.length,
+                                      itemBuilder: (context, index) {
+                                        final item = lista[index] as Map<String, dynamic>;
+                                        final id = (item['stream_id'] ?? item['series_id'] ?? '').toString();
+                                        final isSelected = id == selectedId;
+                                        return Container(
+                                          margin: const EdgeInsets.symmetric(vertical: 1),
+                                          decoration: BoxDecoration(color: isSelected ? const Color(0xFF6352FF) : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+                                          child: ListTile(
+                                            dense: true,
+                                            visualDensity: const VisualDensity(vertical: -2),
+                                            title: Text((item['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                                            trailing: Icon(isSelected ? Icons.fullscreen : Icons.chevron_right, color: Colors.white70, size: 18),
+                                            onTap: () => _tocarItem(item),
+                                          ),
+                                        );
+                                      },
+                                    ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'TvAllStream TV é exclusivamente um reprodutor de mídia e não fornece nem inclui canais, filmes ou assinaturas.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white38, fontSize: 11),
-                  ),
+                  Expanded(child: _buildVideoArea()),
                 ],
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
