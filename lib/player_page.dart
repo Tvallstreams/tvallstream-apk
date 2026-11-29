@@ -226,6 +226,13 @@ class _PlayerPageState extends State<PlayerPage> {
     } finally {
       if (mounted) setState(() => carregandoLista = false);
     }
+ }
+
+Future<void> _abrirSerie(Map<String, dynamic> item) async { 
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Abrir série: ${item['name'] ?? item['title'] ?? ''}')),
+    );
   }
 
   Future<void> _abrirDetalhesItem(Map<String, dynamic> item) async {
