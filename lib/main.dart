@@ -1,2 +1,26 @@
 import 'package:flutter/material.dart';
-void main() { runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: Scaffold(backgroundColor: Color(0xFF0A0A0A), body: Center(child: Text('TvAllStream OK', style: TextStyle(color: Colors.white, fontSize: 24)))))); }
+import 'welcome_flow_playstore.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const TvAllStreamApp());
+}
+
+class TvAllStreamApp extends StatelessWidget {
+  const TvAllStreamApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TvAllStream',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF0A0A0A),
+        primaryColor: const Color(0xFFC5A000),
+        useMaterial3: true,
+      ),
+      home: const WelcomeFlowPlayStore(),
+    );
+  }
+}
