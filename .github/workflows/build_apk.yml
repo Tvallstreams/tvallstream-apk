@@ -16,56 +16,6 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 26.3 and fix version
-        run: |
-          sdkmanager --install "ndk;26.3.11579264"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
-          # Força o projeto a usar NDK 26.3 e remove qualquer referencia a r28c
-          if [ -f android/app/build.gradle ]; then
-            sed -i "s/ndkVersion.*/ndkVersion \"26.3.11579264\"/" android/app/build.gradle || true
-          fi
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i "s/ndkVersion.*/ndkVersion = \"26.3.11579264\"/" android/app/build.gradle.kts || true
-          fi
-          if [ -f android/local.properties ]; then
-            echo "ndk.dir=$ANDROID_HOME/ndk/26.3.11579264" >> android/local.properties
-          fi
-
-      - name: Fix MainActivity.kt for MAC reading
-        run: |
-          MAIN_FILE="android/app/src/main/kotlin/com/example/tvallstream/MainActivity.kt"
-          if [ ! -f "$MAIN_FILE" ]; then
-            MAIN_FILE=$(find android -name "MainActivity.kt" | head -n 1)
-          fi
-          if [ -f "$MAIN_FILE" ]; then
-            echo "Fixing $MAIN_FILE for MethodChannel"
-            cat > "$MAIN_FILE" <<'KOTLIN'
-          package com.example.tvallstream
-          import io.flutter.embedding.android.FlutterActivity
-          import io.flutter.embedding.engine.FlutterEngine
-          import io.flutter.plugin.common.MethodChannel
-          import android.provider.Settings
-          class MainActivity: FlutterActivity() {
-              private val CHANNEL = "com.tvallstream/device"
-              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-                  super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-                      if (call.method == "getAndroidId") {
-                          val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
-                          result.success(androidId)
-                      } else {
-                          result.notImplemented()
-                      }
-                  }
-              }
-          }
-          KOTLIN
-          fi
-
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.22.0'
@@ -77,9 +27,6 @@ jobs:
       - name: Build APK
         run: flutter build apk --release --no-tree-shake-icons
 
-      - name: Build Web Preview
-        run: flutter build web --release --base-href /tvallstream-apk/ --no-tree-shake-icons
-
       - name: Publish APK to Release
         if: success()
         uses: softprops/action-gh-release@v1
@@ -87,10 +34,3 @@ jobs:
           tag_name: v1.0.0
           files: build/app/outputs/flutter-apk/app-release.apk
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Deploy Web Preview to GitHub Pages
-        if: success()
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./build/web
