@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,9 +26,7 @@ jobs:
 
       - name: Fix unsupported Gradle project
         run: |
-          # Recria a pasta android com Gradle novo que o Flutter 3.22 aceita
           flutter create --platforms=android --org com.example.tvallstream --project-name tvallstream_apk . --overwrite
-          # Volta a pôr o MethodChannel para ler MAC real da box
           MAIN_FILE=$(find android -name "MainActivity.kt" | head -n 1)
           cat > "$MAIN_FILE" <<'KOTLIN'
           package com.example.tvallstream_apk
@@ -48,7 +49,6 @@ jobs:
               }
           }
           KOTLIN
-          cat "$MAIN_FILE"
 
       - name: Get dependencies
         run: flutter pub get
