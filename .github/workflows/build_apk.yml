@@ -18,19 +18,26 @@ jobs:
         with:
           flutter-version: 3.22.0
           channel: stable
-      - name: Fix Gradle Project
+      - name: Fix package name and Gradle
         run: |
+          # Fix pubspec name - cannot have hyphen
+          sed -i 's/^name: tvallstream-apk/name: tvallstream/' pubspec.yaml || true
+          sed -i 's/^name: tvallstream_apk/name: tvallstream/' pubspec.yaml || true
+          cat pubspec.yaml | head -5
+          # Backup
           cp -r lib /tmp/lib_backup
           cp pubspec.yaml /tmp/pubspec_backup.yaml
-          cp -r assets /tmp/assets_backup || true
+          mkdir -p /tmp/assets_backup/images
+          cp assets/images/logo.png /tmp/assets_backup/images/logo.png 2>/dev/null || true
+          # Recreate android with valid name
           rm -rf android
-          flutter create --platforms=android -t app --overwrite .
+          flutter create --platforms=android --project-name tvallstream --overwrite .
           rm -rf lib
           mv /tmp/lib_backup lib
-          mv /tmp/pubspec_backup.yaml pubspec.yaml
+          cp /tmp/pubspec_backup.yaml pubspec.yaml
           mkdir -p assets/images
-          cp /tmp/assets_backup/images/logo.png assets/images/logo.png || true
-          # Add internet permission for video_player http
+          cp /tmp/assets_backup/images/logo.png assets/images/logo.png 2>/dev/null || true
+          # Internet permission
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" \/>\n    <application/' android/app/src/main/AndroidManifest.xml || true
       - name: Build
         run: |
