@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'player_page_real.dart';
 
 class DashboardPage extends StatefulWidget {
   final String macAddress;
@@ -39,8 +40,8 @@ class _DashboardPageState extends State<DashboardPage> {
     if (widget.initialFilter == 'MOVIES') currentMode = 'MOVIES';
     else if (widget.initialFilter == 'SERIES') currentMode = 'SERIES';
     else currentMode = 'LIVE';
-    for (int i = 0; i < 30; i++) catNodes.add(FocusNode());
-    for (int i = 0; i < 100; i++) chNodes.add(FocusNode());
+    for (int i = 0; i < 50; i++) catNodes.add(FocusNode());
+    for (int i = 0; i < 200; i++) chNodes.add(FocusNode());
     _loadReal();
   }
 
@@ -51,7 +52,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _loadReal() async {
-    setState(() { loading = true; status = 'A carregar REAL de ${base} com ${widget.username} - MAC ${widget.macAddress}'; });
+    setState(() { loading = true; status = 'A carregar canais REAIS de ${base} - ${widget.username} - ID ${widget.macAddress}'; });
     List<Map<String, dynamic>> lc = [];
     List<Map<String, dynamic>> ls = [];
     List<Map<String, dynamic>> vc = [];
@@ -61,7 +62,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
     Future<List<Map<String, dynamic>>> fetchList(String url) async {
       try {
-        final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+        final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
         if (r.statusCode == 200) {
           dynamic d = jsonDecode(r.body);
           if (d is List) return d.map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -86,11 +87,7 @@ class _DashboardPageState extends State<DashboardPage> {
       seriesCats = sc;
       seriesStreams = ss;
       loading = false;
-      if (ls.isNotEmpty || vs.isNotEmpty || ss.isNotEmpty) {
-        status = 'Lista REAL: ${ls.length} Live + ${vs.length} Filmes + ${ss.length} Series de $base - MAC ${widget.macAddress}';
-      } else {
-        status = 'Sem dados REAL - Verifica $base username ${widget.username} - Pode estar offline ou sem lista';
-      }
+      status = 'Lista REAL: ${ls.length} Live • ${vs.length} Filmes • ${ss.length} Séries • ${base} • ID ${widget.macAddress}';
       List<Map<String, dynamic>> cats = [];
       if (currentMode == 'LIVE') cats = lc;
       else if (currentMode == 'MOVIES') cats = vc;
@@ -115,6 +112,26 @@ class _DashboardPageState extends State<DashboardPage> {
     else all = seriesStreams;
     if (selectedCategoryId == 'all') return all;
     return all.where((e) => (e['category_id']?.toString() ?? '') == selectedCategoryId).toList();
+  }
+
+  void _playRealChannel(Map<String, dynamic> ch) {
+    String streamId = ch['stream_id']?.toString() ?? ch['series_id']?.toString() ?? '';
+    String name = ch['name']?.toString() ?? ch['title']?.toString() ?? 'Canal';
+    String ext = 'm3u8';
+    String url = '';
+    if (currentMode == 'LIVE') {
+      ext = 'm3u8';
+      url = '$base/live/${widget.username}/${widget.password}/$streamId.$ext';
+    } else if (currentMode == 'MOVIES') {
+      ext = ch['container_extension']?.toString() ?? 'mp4';
+      url = '$base/movie/${widget.username}/${widget.password}/$streamId.$ext';
+    } else {
+      // Series - precisa de episodios, por agora mostra info
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Série $name - Em breve lista de episódios - ID $streamId')));
+      return;
+    }
+
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerPage(streamUrl: url, channelName: name, macAddress: widget.macAddress)));
   }
 
   @override
@@ -151,15 +168,17 @@ class _DashboardPageState extends State<DashboardPage> {
         children: [
           Container(
             color: const Color(0xFF1A1A1A),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
                 Image.asset('assets/images/logo.png', width: 28, height: 28, errorBuilder: (c, e, s) => const Icon(Icons.play_circle_fill, color: Color(0xFFC5A000), size: 24)),
-                const SizedBox(width: 6),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('TvAllStream - REAL Playlist', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)), Text('${base} - ${widget.username} - MAC ${widget.macAddress} - Info dada a este MAC', style: const TextStyle(color: Colors.white54, fontSize: 8), overflow: TextOverflow.ellipsis)])),
-                Row(children: [ _modeBtn('LIVE'), const SizedBox(width: 4), _modeBtn('MOVIES'), const SizedBox(width: 4), _modeBtn('SERIES')]),
                 const SizedBox(width: 8),
-                GestureDetector(onTap: () => Navigator.pop(context), child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(3)), child: const Text('Voltar', style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold)))),
+                Expanded(child: Text('ID ${widget.macAddress} • ${widget.username} • $currentMode', style: const TextStyle(color: Colors.white70, fontSize: 10))),
+                _modeBtn('LIVE', currentMode == 'LIVE'),
+                const SizedBox(width: 6),
+                _modeBtn('MOVIES', currentMode == 'MOVIES'),
+                const SizedBox(width: 6),
+                _modeBtn('SERIES', currentMode == 'SERIES'),
               ],
             ),
           ),
@@ -167,27 +186,27 @@ class _DashboardPageState extends State<DashboardPage> {
             width: double.infinity,
             color: loading ? Colors.orange.withOpacity(0.2) : Colors.green.withOpacity(0.12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            child: Row(children: [if (loading) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFC5A000))), if (loading) const SizedBox(width: 6), Expanded(child: Text(status, style: const TextStyle(color: Colors.white70, fontSize: 9))), const SizedBox(width: 6), GestureDetector(onTap: _loadReal, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(3)), child: const Text('Reload REAL', style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold))))]),
+            child: Row(children: [if (loading) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFC5A000))), if (loading) const SizedBox(width: 6), Expanded(child: Text(status, style: const TextStyle(color: Colors.white70, fontSize: 9))), const SizedBox(width: 6), GestureDetector(onTap: _loadReal, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(3)), child: const Text('Reload', style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold))))]),
           ),
-          if (loading) Expanded(child: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const CircularProgressIndicator(color: Color(0xFFC5A000)), const SizedBox(height: 10), Text('A carregar canais REAIS que ativaste para MAC ${widget.macAddress}...', style: const TextStyle(color: Colors.white, fontSize: 12), textAlign: TextAlign.center), const SizedBox(height: 4), Text('De $base com ${widget.username}/${widget.password}', style: const TextStyle(color: Colors.white54, fontSize: 10), textAlign: TextAlign.center)])))
+          if (loading) Expanded(child: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const CircularProgressIndicator(color: Color(0xFFC5A000)), const SizedBox(height: 10), Text('A carregar canais REAIS para ID ${widget.macAddress}...', style: const TextStyle(color: Colors.white, fontSize: 12)), Text('De $base com ${widget.username}', style: const TextStyle(color: Colors.white54, fontSize: 10))])))
           else Expanded(child: Row(children: [
-            Container(width: 210, color: const Color(0xFF111111), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: const EdgeInsets.all(8), child: Text('${currentMode} - ${cats.length} categorias REAIS', style: const TextStyle(color: Color(0xFFC5A000), fontSize: 9, fontWeight: FontWeight.bold))), Expanded(child: ListView.builder(itemCount: cats.length, itemBuilder: (ctx, i) {
+            Container(width: 210, color: const Color(0xFF111111), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: const EdgeInsets.all(8), child: Text('${currentMode} - ${cats.length} categorias', style: const TextStyle(color: Color(0xFFC5A000), fontSize: 9, fontWeight: FontWeight.bold))), Expanded(child: ListView.builder(itemCount: cats.length, itemBuilder: (ctx, i) {
               String id = cats[i]['category_id']?.toString() ?? 'all';
               String name = cats[i]['category_name']?.toString() ?? 'Sem nome';
               bool sel = id == selectedCategoryId;
               bool foc = focusedCat == i;
-              return Focus(focusNode: catNodes[i], onFocusChange: (h) { if (h) setState(() => focusedCat = i); }, onKeyEvent: (n, e) { if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.gameButtonA)) { setState(() { selectedCategoryId = id; selectedCategoryName = name; }); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: GestureDetector(onTap: () => setState(() { selectedCategoryId = id; selectedCategoryName = name; }), child: Container(margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), decoration: BoxDecoration(color: sel ? const Color(0xFFC5A000) : (foc ? Colors.white24 : Colors.transparent), borderRadius: BorderRadius.circular(3), border: Border.all(color: foc ? Colors.white : Colors.transparent, width: 1)), child: Text(name, style: TextStyle(color: sel ? Colors.black : Colors.white, fontSize: 10, fontWeight: sel ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis))));
+              return Focus(focusNode: catNodes[i], onFocusChange: (h) { if (h) setState(() => focusedCat = i); }, onKeyEvent: (n, e) { if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.gameButtonA)) { setState(() { selectedCategoryId = id; selectedCategoryName = name; focusedCh = 0; }); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: GestureDetector(onTap: () => setState(() { selectedCategoryId = id; selectedCategoryName = name; focusedCh = 0; }), child: Container(margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), decoration: BoxDecoration(color: sel ? const Color(0xFFC5A000) : (foc ? Colors.white24 : Colors.transparent), borderRadius: BorderRadius.circular(3), border: Border.all(color: foc ? Colors.white : Colors.transparent, width: 1)), child: Text(name, style: TextStyle(color: sel ? Colors.black : Colors.white, fontSize: 10, fontWeight: sel ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis))));
             }))])) ,
             Expanded(child: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('$selectedCategoryName - ${items.length} itens REAIS', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+              Text('$selectedCategoryName - ${items.length} canais REAIS - Clique para reproduzir', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              if (items.isEmpty) Expanded(child: Center(child: Text('Sem itens em $selectedCategoryName\nVerifica $base\nUsername: ${widget.username}\nMAC: ${widget.macAddress}\nInfo dada a este MAC', style: const TextStyle(color: Colors.white54, fontSize: 11), textAlign: TextAlign.center)))
+              if (items.isEmpty) Expanded(child: Center(child: Text('Sem itens em $selectedCategoryName\nVerifica $base\nUsername: ${widget.username}\nID: ${widget.macAddress}', style: const TextStyle(color: Colors.white54, fontSize: 11), textAlign: TextAlign.center)))
               else Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, childAspectRatio: 1.8, crossAxisSpacing: 6, mainAxisSpacing: 6), itemCount: items.length, itemBuilder: (ctx, i) {
                 Map<String, dynamic> it = items[i];
                 String name = it['name']?.toString() ?? it['title']?.toString() ?? 'Sem nome';
                 String icon = it['stream_icon']?.toString() ?? it['cover']?.toString() ?? '';
                 bool foc = focusedCh == i;
-                return Focus(focusNode: chNodes[i], onFocusChange: (h) { if (h) setState(() => focusedCh = i); }, onKeyEvent: (n, e) { if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.gameButtonA)) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Play REAL: $name'))); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: GestureDetector(onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Play REAL: $name'))), child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(5), border: Border.all(color: foc ? const Color(0xFFC5A000) : Colors.white10, width: foc ? 1.5 : 1)), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [if (icon.isNotEmpty) Image.network(icon, width: 28, height: 28, errorBuilder: (c, e, s) => Container(width: 24, height: 24, decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(12)), child: Center(child: Text(name.isNotEmpty ? name[0] : '?', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 10))))), if (icon.isEmpty) Container(width: 24, height: 24, decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(12)), child: Center(child: Text(name.isNotEmpty ? name[0] : '?', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 10)))), const SizedBox(height: 3), Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Text(name, style: const TextStyle(color: Colors.white, fontSize: 8), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis))]))));
+                return Focus(focusNode: chNodes[i], onFocusChange: (h) { if (h) setState(() => focusedCh = i); }, onKeyEvent: (n, e) { if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.gameButtonA)) { _playRealChannel(it); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: GestureDetector(onTap: () => _playRealChannel(it), child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(5), border: Border.all(color: foc ? const Color(0xFFC5A000) : Colors.white10, width: foc ? 1.5 : 1)), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [if (icon.isNotEmpty) Image.network(icon, width: 28, height: 28, errorBuilder: (c, e, s) => Container(width: 24, height: 24, decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(12)), child: Center(child: Text(name.isNotEmpty ? name[0] : '?', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 10))))), if (icon.isEmpty) Container(width: 24, height: 24, decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(12)), child: Center(child: Text(name.isNotEmpty ? name[0] : '?', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 10)))), const SizedBox(height: 3), Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Text(name, style: const TextStyle(color: Colors.white, fontSize: 8), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis))]))));
               }))
             ])))
           ]))
@@ -196,8 +215,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _modeBtn(String mode) {
-    bool active = currentMode == mode;
+  Widget _modeBtn(String mode, bool active) {
     return GestureDetector(onTap: () => _switchMode(mode), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: active ? const Color(0xFFC5A000) : Colors.white12, borderRadius: BorderRadius.circular(3)), child: Text(mode, style: TextStyle(color: active ? Colors.black : Colors.white, fontSize: 9, fontWeight: FontWeight.bold))));
   }
 }
