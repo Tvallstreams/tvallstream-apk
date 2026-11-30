@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 180 - ZONAS + BACK + VLC - FINAL VERDE
+// dashboard_page.dart - BUILD 181 - ZONAS + BACK + VLC - FIX PopScope 3.22
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +8,11 @@ import 'package:url_launcher/url_launcher.dart';
 import 'welcome_page.dart';
 
 class DashboardPage extends StatefulWidget {
-  final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
+  final String dnsUrl;
+  final String username;
+  final String password;
+  final String expireDate;
+  final String mac;
   const DashboardPage({super.key, required this.mac, this.dnsUrl='http://tvallstream.net', this.username='appteste', this.password='ea2eac0aee', this.expireDate='2026-12-01'});
   @override State<DashboardPage> createState()=> _DState();
 }
@@ -71,19 +75,23 @@ class _DState extends State<DashboardPage> {
     if(gridIndex>=items.length&&items.isNotEmpty) gridIndex=0;
     tabIndex=tabNames.indexOf(tab);
     final cIdx=catList.indexOf(selCat); if(cIdx!=-1&&focusArea!=1) catIndex=cIdx;
-    return PopScope(canPop:false, onPopInvokedWithResult:(d,r){ if(!d) _goBack(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 180 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
-      Container(color: focusArea==0? const Color(0xFF2A2A2A): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(4), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), Text(focusArea==0?'◀ ▶ muda + OK':'▲ sobe para abas', style: const TextStyle(color: Colors.grey, fontSize:10))])),
-      Container(color: focusArea==1? const Color(0xFF2A2A2A): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
-      Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? const Center(child: Text('Sem conteudo - CIMA para categorias', style: TextStyle(color: Colors.white))) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.78, crossAxisSpacing:8, mainAxisSpacing:8), itemCount: items.length, itemBuilder:(ctx,i){
-        final it=items[i]; final icon=(it['stream_icon']??it['cover']??'').toString(); final has=icon.isNotEmpty&&icon.startsWith('http')&&!icon.toLowerCase().contains('lux'); final focused=focusArea==2&&i==gridIndex;
-        return InkWell(onTap:(){ setState((){ focusArea=2; gridIndex=i; }); _open(it); }, child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?3:1)), child: Column(children:[
-          Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: has? Image.network(icon, fit: BoxFit.cover, width: double.infinity, errorBuilder:(_,__,___)=> _fb(it)): _fb(it))),
-          Padding(padding: const EdgeInsets.all(4), child: Text(it['name']??'', maxLines:2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontSize:10, fontWeight: focused? FontWeight.bold: FontWeight.normal))),
-        ])));
-      })),
-      Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.symmetric(horizontal:12, vertical:6), child: Row(children:[ Text(focusArea==0?'ZONA: ABAS':focusArea==1?'ZONA: CATEGORIAS':'ZONA: CANAIS', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold, fontSize:11)), const Spacer(), const Text('▲▼ zonas • ◀▶ move • OK abre • BACK volta', style: TextStyle(color: Colors.grey, fontSize:10))])),
-    ])))); 
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop){ if(!didPop) _goBack(); },
+      child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
+        Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 181 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
+        Container(color: focusArea==0? const Color(0xFF2A2A2A): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(4), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), Text(focusArea==0?'◀ ▶ muda + OK':'▲ sobe para abas', style: const TextStyle(color: Colors.grey, fontSize:10))])),
+        Container(color: focusArea==1? const Color(0xFF2A2A2A): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
+        Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? const Center(child: Text('Sem conteudo - CIMA para categorias', style: TextStyle(color: Colors.white))) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.78, crossAxisSpacing:8, mainAxisSpacing:8), itemCount: items.length, itemBuilder:(ctx,i){
+          final it=items[i]; final icon=(it['stream_icon']??it['cover']??'').toString(); final has=icon.isNotEmpty&&icon.startsWith('http')&&!icon.toLowerCase().contains('lux'); final focused=focusArea==2&&i==gridIndex;
+          return InkWell(onTap:(){ setState((){ focusArea=2; gridIndex=i; }); _open(it); }, child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?3:1)), child: Column(children:[
+            Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: has? Image.network(icon, fit: BoxFit.cover, width: double.infinity, errorBuilder:(_,__,___)=> _fb(it)): _fb(it))),
+            Padding(padding: const EdgeInsets.all(4), child: Text(it['name']??'', maxLines:2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontSize:10, fontWeight: focused? FontWeight.bold: FontWeight.normal))),
+          ])));
+        })),
+        Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.symmetric(horizontal:12, vertical:6), child: Row(children:[ Text(focusArea==0?'ZONA: ABAS':focusArea==1?'ZONA: CATEGORIAS':'ZONA: CANAIS', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold, fontSize:11)), const Spacer(), const Text('▲▼ zonas • ◀▶ move • OK abre • BACK volta', style: TextStyle(color: Colors.grey, fontSize:10))])),
+      ]))),
+    );
   }
 
   Widget _fb(dynamic it){ final n=(it['name']??'?').toString(); final l=n.trim().isNotEmpty? n.trim()[0].toUpperCase():'?'; return Container(color: const Color(0xFF2A2A2A), child: Center(child: Text(l, style: const TextStyle(color: Color(0xFFFFD700), fontSize:26, fontWeight: FontWeight.bold)))); }
@@ -103,12 +111,16 @@ class _PState extends State<PlayerPage>{
   Future<void> _ext() async{ final uri=Uri.parse(widget.url); if(await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication); }
   @override void dispose(){ ctrl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext c){
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
-      body: Center(child: err!=null? Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-        const Icon(Icons.error, color: Colors.red, size:48), const SizedBox(height:10), const Text('Player interno falhou', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), const SizedBox(height:8), Text(err!, style: const TextStyle(color: Colors.grey, fontSize:11), textAlign: TextAlign.center), const SizedBox(height:8),
-        SelectableText('URL1: ${widget.url}', style: const TextStyle(color: Colors.yellow, fontSize:10)), const SizedBox(height:4), SelectableText('URL2: ${widget.urlAlt}', style: const TextStyle(color: Colors.yellow, fontSize:10)),
-        const SizedBox(height:16), ElevatedButton(onPressed:_ext, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:24, vertical:14)), child: const Text('ABRIR NO VLC / EXTERNO ▶', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-        const SizedBox(height:8), ElevatedButton(onPressed:()=> _try(widget.url), child: const Text('TENTAR NOVAMENTE')), const SizedBox(height:8), ElevatedButton(onPressed:()=> Navigator.pop(context), child: const Text('VOLTAR')),
-      ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:10), Text('A carregar...', style: TextStyle(color: Colors.white))]) : Column(children:[ Expanded(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))), Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(8), child: Row(children:[ ElevatedButton(onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); }, child: Text(ctrl!.value.isPlaying?'PAUSE':'PLAY')), const SizedBox(width:8), ElevatedButton(onPressed:_ext, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VLC', style: TextStyle(color: Colors.black))), const Spacer(), ElevatedButton(onPressed:()=> Navigator.pop(context), child: const Text('VOLTAR'))]))])));
+    return PopScope(
+      canPop: true,
+      child: Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
+        body: Center(child: err!=null? Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
+          const Icon(Icons.error, color: Colors.red, size:48), const SizedBox(height:10), const Text('Player interno falhou', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), const SizedBox(height:8), Text(err!, style: const TextStyle(color: Colors.grey, fontSize:11), textAlign: TextAlign.center), const SizedBox(height:8),
+          SelectableText('URL1: ${widget.url}', style: const TextStyle(color: Colors.yellow, fontSize:10)), const SizedBox(height:4), SelectableText('URL2: ${widget.urlAlt}', style: const TextStyle(color: Colors.yellow, fontSize:10)),
+          const SizedBox(height:16), ElevatedButton(onPressed:_ext, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:24, vertical:14)), child: const Text('ABRIR NO VLC / EXTERNO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
+          const SizedBox(height:8), ElevatedButton(onPressed:()=> _try(widget.url), child: const Text('TENTAR NOVAMENTE')), const SizedBox(height:8), ElevatedButton(onPressed:()=> Navigator.pop(context), child: const Text('VOLTAR')),
+        ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:10), Text('A carregar...', style: TextStyle(color: Colors.white))]) : Column(children:[ Expanded(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))), Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(8), child: Row(children:[ ElevatedButton(onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); }, child: Text(ctrl!.value.isPlaying?'PAUSE':'PLAY')), const SizedBox(width:8), ElevatedButton(onPressed:_ext, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VLC', style: TextStyle(color: Colors.black))), const Spacer(), ElevatedButton(onPressed:()=> Navigator.pop(context), child: const Text('VOLTAR'))]))])),
+      ),
+    );
   }
 }
