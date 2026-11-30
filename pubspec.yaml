@@ -1,22 +1,22 @@
 name: tvallstream
-description: TvAllStream - Premium IPTV
+description: TvAllStream Android TV
 publish_to: 'none'
-version: 3.9.0+136
+version: 1.0.0+155
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: ">=3.0.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.0
   video_player: ^2.8.6
-  cupertino_icons: ^1.0.5
+  shared_preferences: ^2.2.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^2.0.0
+  flutter_lints: ^3.0.0
 
 flutter:
   uses-material-design: true
