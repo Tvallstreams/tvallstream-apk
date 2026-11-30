@@ -1,4 +1,4 @@
-// dashboard_page_final_fix_v2.dart - BUILD 166 - COMPATIVEL COM MAIN ANTIGO
+// dashboard_page.dart - BUILD 167 - FIX macAddress alias + player cf + tabs
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,11 +11,32 @@ class DashboardPage extends StatefulWidget {
   final String password;
   final String expireDate;
   final String mac;
-  // compatibilidade com main antigo que chama DashboardPage(mac: xxx, dnsUrl: xxx ...) ou só mac
-  const DashboardPage({super.key, this.dnsUrl = 'http://tvallstream.net', this.username = 'appteste', this.password = 'ea2eac0aee', this.expireDate = '2026-12-01', this.mac = '', this.dns = '', this.user = '', this.pass = ''}) : dns = '', user = '', pass = '';
-  final String dns; final String user; final String pass; // aliases antigos
+  final String macAddress;
+  final String dns;
+  final String user;
+  final String pass;
+  final String dnsUri;
+  // Aceita TODOS os nomes antigos para nao dar erro no welcome
+  const DashboardPage({
+    super.key,
+    this.dnsUrl = 'http://tvallstream.net',
+    this.username = 'appteste',
+    this.password = 'ea2eac0aee',
+    this.expireDate = '2026-12-01',
+    this.mac = '',
+    this.macAddress = '',
+    this.dns = '',
+    this.user = '',
+    this.pass = '',
+    this.dnsUri = '',
+    // aliases extra que o welcome antigo pode mandar
+    String? mac_address,
+    String? dns_url,
+  }) : mac = mac_address ?? mac,
+       dns = dns_url ?? dns;
 
-  String get effectiveDns => dnsUrl.isNotEmpty ? dnsUrl : (dns.isNotEmpty ? dns : 'http://tvallstream.net');
+  String get effectiveMac => macAddress.isNotEmpty ? macAddress : (mac.isNotEmpty ? mac : 'c8:fb:df:6b:2f:fa:17:a4');
+  String get effectiveDns => dnsUrl.isNotEmpty ? dnsUrl : (dns.isNotEmpty ? dns : (dnsUri.isNotEmpty ? dnsUri : 'http://tvallstream.net'));
   String get effectiveUser => username.isNotEmpty ? username : (user.isNotEmpty ? user : 'appteste');
   String get effectivePass => password.isNotEmpty ? password : (pass.isNotEmpty ? pass : 'ea2eac0aee');
 
@@ -73,61 +94,57 @@ class _DashboardPageState extends State<DashboardPage> {
     return '$dnsVideo/series/${widget.effectiveUser}/${widget.effectivePass}/$id.mp4';
   }
 
-  void openPlayer(dynamic item) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerPage(title: item['name'] ?? 'Canal', url: streamUrl(item))));
-  }
+  void openPlayer(dynamic item) { Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerPage(title: item['name'] ?? 'Canal', url: streamUrl(item)))); }
 
   @override Widget build(BuildContext context) {
     final items = filtered;
-    return Scaffold(backgroundColor: const Color(0xFF0A0A0A),
-      body: Column(children: [
-        Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Row(children: [
-          const Text('TvAllStream', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: Colors.black)),
-          const Spacer(),
-          Text('BUILD 166 - ${widget.mac.isNotEmpty ? widget.mac : widget.effectiveUser}', style: const TextStyle(color: Colors.black, fontSize: 11)),
-          const SizedBox(width: 12),
-          Text('Expira ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize: 11)),
-        ])),
-        Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(4), child: Row(children: [
-          _tabBtn('live', 'LIVE ${tab=='live' ? '(${allItems.length})' : ''}'),
-          _tabBtn('vod', 'FILMES'),
-          _tabBtn('series', 'SERIES'),
-          const Spacer(),
-          Text('DNS API: $dnsApi', style: const TextStyle(color: Colors.grey, fontSize: 10)),
-        ])),
-        SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [
-          _catChip('all', 'TODAS'),
-          ...categories.map((c) => _catChip(c['category_id'].toString(), (c['category_name'] ?? '').toString())),
-        ])),
-        Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
-          : items.isEmpty ? const Center(child: Text('Nenhum conteudo', style: TextStyle(color: Colors.white)))
-          : GridView.builder(padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 6, childAspectRatio: 0.78, crossAxisSpacing: 8, mainAxisSpacing: 8), itemCount: items.length, itemBuilder: (ctx, i) {
-            final it = items[i];
-            final icon = (it['stream_icon'] ?? it['cover'] ?? '').toString();
-            final hasIcon = icon.isNotEmpty && icon.startsWith('http') && !icon.toLowerCase().contains('lux');
-            return Focus(autofocus: i==0, onKeyEvent: (n, ev){ if (ev is KeyDownEvent && ev.logicalKey == LogicalKeyboardKey.select) { openPlayer(it); return KeyEventResult.handled; } return KeyEventResult.ignored; },
-              child: InkWell(onTap: () => openPlayer(it), child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: i==0 ? const Color(0xFFFFD700) : Colors.white12, width: i==0 ? 2 : 1)), child: Column(children: [
-                Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: hasIcon ? Image.network(icon, fit: BoxFit.cover, width: double.infinity, errorBuilder: (_,__,___) => _fallback(it)) : _fallback(it))),
-                Padding(padding: const EdgeInsets.all(4), child: Text(it['name'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10))),
-              ])),
-            );
-          })),
-      ]),
-    );
+    return Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Column(children: [
+      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Row(children: [
+        const Text('TvAllStream', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: Colors.black)),
+        const Spacer(),
+        Text('BUILD 167 - ${widget.effectiveMac}', style: const TextStyle(color: Colors.black, fontSize: 10)),
+        const SizedBox(width: 8),
+        Text('Expira ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize: 10)),
+      ])),
+      Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(4), child: Row(children: [
+        _tabBtn('live', 'LIVE ${tab=='live' ? '(${allItems.length})' : ''}'),
+        _tabBtn('vod', 'FILMES'),
+        _tabBtn('series', 'SERIES'),
+        const Spacer(),
+        Text('DNS: $dnsApi', style: const TextStyle(color: Colors.grey, fontSize: 9)),
+      ])),
+      SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [
+        _catChip('all', 'TODAS'),
+        ...categories.map((c) => _catChip(c['category_id'].toString(), (c['category_name'] ?? '').toString())),
+      ])),
+      Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
+        : items.isEmpty ? const Center(child: Text('Nenhum conteudo', style: TextStyle(color: Colors.white)))
+        : GridView.builder(padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 6, childAspectRatio: 0.78, crossAxisSpacing: 8, mainAxisSpacing: 8), itemCount: items.length, itemBuilder: (ctx, i) {
+          final it = items[i];
+          final icon = (it['stream_icon'] ?? it['cover'] ?? '').toString();
+          final hasIcon = icon.isNotEmpty && icon.startsWith('http') && !icon.toLowerCase().contains('lux');
+          return Focus(autofocus: i==0, onKeyEvent: (n, ev){ if (ev is KeyDownEvent && ev.logicalKey == LogicalKeyboardKey.select) { openPlayer(it); return KeyEventResult.handled; } return KeyEventResult.ignored; },
+            child: InkWell(onTap: () => openPlayer(it), child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: i==0 ? const Color(0xFFFFD700) : Colors.white12, width: i==0 ? 2 : 1)), child: Column(children: [
+              Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: hasIcon ? Image.network(icon, fit: BoxFit.cover, width: double.infinity, errorBuilder: (_,__,___) => _fallback(it)) : _fallback(it))),
+              Padding(padding: const EdgeInsets.all(4), child: Text(it['name'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10))),
+            ])),
+          );
+        })),
+    ]));
   }
 
   Widget _fallback(dynamic it) {
     final name = (it['name'] ?? '?').toString();
     final letter = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '?';
-    return Container(color: const Color(0xFF2A2A2A), child: Center(child: Text(letter, style: const TextStyle(color: Color(0xFFFFD700), fontSize: 28, fontWeight: FontWeight.bold))));
+    return Container(color: const Color(0xFF2A2A2A), child: Center(child: Text(letter, style: const TextStyle(color: Color(0xFFFFD700), fontSize: 26, fontWeight: FontWeight.bold))));
   }
   Widget _tabBtn(String id, String label) {
     final sel = tab == id;
-    return Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: sel ? const Color(0xFFFFD700) : Colors.grey[800], padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8)), onPressed: () => loadTab(id), child: Text(label, style: TextStyle(color: sel ? Colors.black : Colors.white, fontWeight: FontWeight.bold, fontSize: 13))));
+    return Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: sel ? const Color(0xFFFFD700) : Colors.grey[800], padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)), onPressed: () => loadTab(id), child: Text(label, style: TextStyle(color: sel ? Colors.black : Colors.white, fontWeight: FontWeight.bold, fontSize: 12))));
   }
   Widget _catChip(String id, String label) {
     final sel = selectedCatId == id;
-    return Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: Text(label, style: TextStyle(color: sel ? Colors.black : Colors.white, fontSize: 12)), selected: sel, selectedColor: const Color(0xFFFFD700), backgroundColor: const Color(0xFF2A2A2A), onSelected: (_) => setState(() { selectedCatId = id; })));
+    return Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: ChoiceChip(label: Text(label, style: TextStyle(color: sel ? Colors.black : Colors.white, fontSize: 11)), selected: sel, selectedColor: const Color(0xFFFFD700), backgroundColor: const Color(0xFF2A2A2A), onSelected: (_) => setState(() { selectedCatId = id; })));
   }
 }
 
@@ -146,13 +163,11 @@ class _PlayerPageState extends State<PlayerPage> {
       await c.initialize().timeout(const Duration(seconds: 15));
       await c.play();
       if (mounted) setState(() { ctrl = c; init = true; });
-    } catch (e) {
-      if (mounted) setState(() { err = e.toString(); });
-    }
+    } catch (e) { if (mounted) setState(() { err = e.toString(); }); }
   }
   @override void dispose() { ctrl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 16)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: ()=>Navigator.pop(context))),
-      body: Center(child: err != null ? Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.error, color: Colors.red, size: 50), const SizedBox(height: 10), Text('Erro ao reproduzir', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text(err!, style: const TextStyle(color: Colors.grey, fontSize: 12), textAlign: TextAlign.center), const SizedBox(height: 8), SelectableText(widget.url, style: const TextStyle(color: Colors.yellow, fontSize: 11)), const SizedBox(height: 20), ElevatedButton(onPressed: ()=>Navigator.pop(context), child: const Text('VOLTAR'))])) : !init ? const Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height: 12), Text('A carregar video...', style: TextStyle(color: Colors.white))]) : AspectRatio(aspectRatio: ctrl!.value.aspectRatio == 0 ? 16/9 : ctrl!.value.aspectRatio, child: Stack(children: [VideoPlayer(ctrl!), Positioned.fill(child: GestureDetector(onTap: (){ setState(() { ctrl!.value.isPlaying ? ctrl!.pause() : ctrl!.play(); }); }))]))));
+    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: ()=>Navigator.pop(context))),
+      body: Center(child: err != null ? Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.error, color: Colors.red, size: 48), const SizedBox(height: 8), Text(err!, style: const TextStyle(color: Colors.grey, fontSize: 11), textAlign: TextAlign.center), const SizedBox(height: 8), SelectableText(widget.url, style: const TextStyle(color: Colors.yellow, fontSize: 10)), const SizedBox(height: 16), ElevatedButton(onPressed: ()=>Navigator.pop(context), child: const Text('VOLTAR'))])) : !init ? const Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height: 10), Text('A carregar video...', style: TextStyle(color: Colors.white))]) : AspectRatio(aspectRatio: ctrl!.value.aspectRatio == 0 ? 16/9 : ctrl!.value.aspectRatio, child: Stack(children: [VideoPlayer(ctrl!), Positioned.fill(child: GestureDetector(onTap: (){ setState(() { ctrl!.value.isPlaying ? ctrl!.pause() : ctrl!.play(); }); }))]))));
   }
 }
