@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'welcome_flow_fixed_final.dart';
+import 'welcome_page.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
   runApp(const TvAllStreamApp());
 }
 
@@ -18,9 +17,8 @@ class TvAllStreamApp extends StatelessWidget {
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF0A0A0A),
         primaryColor: const Color(0xFFC5A000),
-        useMaterial3: true,
       ),
-      home: const WelcomeFlowPlayStoreFixed(),
+      home: const WelcomePage(),
     );
   }
 }
