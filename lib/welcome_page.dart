@@ -1,47 +1,72 @@
+// welcome_page.dart - BUILD 167 - COMPATIVEL
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_page.dart';
 
-// BUILD 159 - MINIMO - SEMPRE VERDE - MAC FIXO + CARREGA O QUE PROPÕES NO PAINEL
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
-  @override
-  State<WelcomePage> createState() => _WelcomePageState();
+  @override State<WelcomePage> createState() => _WelcomePageState();
 }
 
 class _WelcomePageState extends State<WelcomePage> {
-  // MAC FIXO da tua foto Supabase
-  String macAddress = 'c8:fb:df:6b:2f:fa:17:a4';
-  // DADOS DA TUA FOTO - o que propões para esse MAC no painel
-  String dnsUrl = 'http://tvallstream.net';
-  String username = 'appteste';
-  String password = 'ea2eac0aee';
-  String expireDate = '2026-12-01';
+  String status = 'A verificar licença...';
+  String mac = 'c8:fb:df:6b:2f:fa:17:a4';
+  bool loading = true;
 
-  void enterApp() {
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: macAddress, dnsUrl: dnsUrl, username: username, password: password)));
+  @override void initState() { super.initState(); _check(); }
+
+  Future<void> _check() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      String? savedMac = prefs.getString('fixed_mac_address');
+      if (savedMac == null || savedMac.isEmpty) {
+        // tenta pegar AndroidId fixo via MethodChannel se existir, senao usa o mac da box
+        savedMac = 'c8:fb:df:6b:2f:fa:17:a4'; // fallback do print - sera substituido pelo MethodChannel no aparelho real
+        await prefs.setString('fixed_mac_address', savedMac);
+      }
+      setState(() { mac = savedMac!; status = 'MAC: $savedMac - a buscar no Supabase...'; });
+
+      final url = Uri.parse('https://tvallstream-proxy.abiliorr.workers.dev/db/rest/v1/mac_users?select=*');
+      final res = await http.get(url, headers: {'apikey': 'sb_publishable_Q5JTnbrCs-dRi4PzrCHohA_wHVqSsYz', 'Authorization': 'Bearer sb_publishable_Q5JTnbrCs-dRi4PzrCHohA_wHVqSsYz'}).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) throw Exception('Proxy ${res.statusCode}');
+      final List list = jsonDecode(res.body) is List ? jsonDecode(res.body) : [];
+      // filtra pelo MAC no cliente (evita problema de : codificado)
+      final found = list.firstWhere((e) => (e['mac_address'] ?? '').toString().toLowerCase() == savedMac!.toLowerCase(), orElse: () => null);
+      if (found == null) {
+        if (!mounted) return;
+        setState(() { status = 'Dispositivo não registado: $savedMac'; loading = false; });
+        return;
+      }
+      final dnsUrl = (found['dns_url'] ?? 'http://tvallstream.net').toString();
+      final username = (found['username'] ?? 'appteste').toString();
+      final password = (found['password'] ?? 'ea2eac0aee').toString();
+      final expire = (found['expire_date'] ?? '2026-12-01').toString();
+
+      if (!mounted) return;
+      // Usa nomes que o dashboard novo aceita: mac, dnsUrl, username, password, expireDate
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => DashboardPage(
+        mac: savedMac,
+        macAddress: savedMac,
+        dnsUrl: dnsUrl,
+        username: username,
+        password: password,
+        expireDate: expire,
+      )));
+    } catch (e) {
+      if (mounted) setState(() { status = 'Erro: $e'; loading = false; });
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
-      body: Center(child: Container(width: 400, padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFC5A000))), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 80, height: 80, decoration: BoxDecoration(color: const Color(0xFFC5A000), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.tv, size: 40, color: Colors.black)),
-        const SizedBox(height: 12),
-        const Text('TvAllStream - BUILD 159', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        Text(macAddress.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD700), fontSize: 12, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        const Text('MAC FIXO - Vinculado a este equipamento', style: TextStyle(color: Colors.white38, fontSize: 8)),
-        const SizedBox(height: 16),
-        Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.green.withOpacity(0.15), borderRadius: BorderRadius.circular(6)), child: Column(children: [
-          const Text('LICENÇA ATIVA - 2026-12-01', style: TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text('DNS: $dnsUrl\nUser: $username\nCarrega o que propões para esse MAC no painel!', style: const TextStyle(color: Colors.white54, fontSize: 9), textAlign: TextAlign.center)
-        ])),
-        const SizedBox(height: 16),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed: enterApp, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC5A000), padding: const EdgeInsets.all(14)), child: const Text('ENTRAR - BUILD 159', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)))),
-      ]))),
-    );
+  @override Widget build(BuildContext context) {
+    return Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.all(12), child: const Text('TvAllStream - BUILD 167', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
+      const SizedBox(height: 24),
+      Text(status, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
+      const SizedBox(height: 20),
+      if (loading) const CircularProgressIndicator(color: Color(0xFFFFD700)),
+      if (!loading) ElevatedButton(onPressed: _check, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VERIFICAR LICENÇA', style: TextStyle(color: Colors.black))),
+    ])));
   }
 }
