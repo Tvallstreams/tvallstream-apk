@@ -11,74 +11,57 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    
     steps:
       - uses: actions/checkout@v4
-
+      
       - uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: 'temurin'
           java-version: '17'
-
+      
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.22.0'
           channel: 'stable'
-
-      - name: Fix Gradle without overwriting Dart code
+      
+      - name: Setup Android NDK 26.3
         run: |
-          # BACKUP do teu codigo real antes do flutter create - MUITO IMPORTANTE
-          mkdir -p /tmp/backup_lib
-          cp -r lib/* /tmp/backup_lib/ 2>/dev/null || true
-          cp pubspec.yaml /tmp/backup_pubspec.yaml 2>/dev/null || true
-          echo "Backup feito:"
-          ls -la /tmp/backup_lib/
-          # Apaga android antigo com pacote errado
+          echo "y" | sdkmanager --install "ndk;26.3.11579264" || true
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+      
+      - name: Clean and recreate Android
+        run: |
           rm -rf android
-          # Recria so android, mas NAO deixa apagar lib/main.dart
-          flutter create --platforms=android --org com.example --project-name tvallstream --overwrite .
-          # RESTAURA o teu codigo real (TvAllStream premium) - corrige o Flutter Demo
-          cp -r /tmp/backup_lib/* lib/
-          cp /tmp/backup_pubspec.yaml pubspec.yaml 2>/dev/null || true
-          echo "Depois de restaurar:"
-          head -n 20 lib/main.dart
-          # MainActivity com MAC que muda perante o aparelho
-          MAIN_FILE="android/app/src/main/kotlin/com/example/tvallstream/MainActivity.kt"
-          mkdir -p $(dirname "$MAIN_FILE")
-          cat > "$MAIN_FILE" <<'KOTLIN'
-          package com.example.tvallstream
-          import io.flutter.embedding.android.FlutterActivity
-          import io.flutter.embedding.engine.FlutterEngine
-          import io.flutter.plugin.common.MethodChannel
-          import android.provider.Settings
-          class MainActivity: FlutterActivity() {
-              private val CHANNEL = "com.tvallstream/device"
-              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-                  super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-                      if (call.method == "getAndroidId") {
-                          val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
-                          result.success(androidId)
-                      } else {
-                          result.notImplemented()
-                      }
-                  }
-              }
-          }
-          KOTLIN
-          # INTERNET + cleartext para IPTV
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application android:usesCleartextTraffic="true"/' "$MANIFEST" || true
-
+          flutter create --platforms=android --overwrite .
+          # Backup lib
+          cp -r lib lib_backup
+          # Restore after create
+          rm -rf lib
+          mv lib_backup lib
+      
+      - name: Fix Android permissions and SDK
+        run: |
+          # Add internet permission
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" \/>\n    <application/' android/app/src/main/AndroidManifest.xml || true
+          # Fix compileSdk to 34 for video_player
+          sed -i 's/compileSdkVersion .*/compileSdkVersion 34/' android/app/build.gradle || true
+          sed -i 's/compileSdk .*/compileSdk 34/' android/app/build.gradle || true
+          sed -i 's/targetSdkVersion .*/targetSdkVersion 34/' android/app/build.gradle || true
+          sed -i 's/targetSdk .*/targetSdk 34/' android/app/build.gradle || true
+      
       - name: Get dependencies
         run: flutter pub get
-
+      
       - name: Build APK
-        run: flutter build apk --release --no-tree-shake-icons
-
-      - name: Publish APK to Release
-        if: success()
-        uses: softprops/action-gh-release@v1
+        run: flutter build apk --release
+      
+      - name: Build Web Preview
+        run: flutter build web --release
+      
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.0.0
-          files: build/app/outputs/flutter-apk/app-release.apk
-          token: ${{ secrets.GITHUB_TOKEN }}
+          name: apk-release
+          path: build/app/outputs/flutter-apk/app-release.apk
