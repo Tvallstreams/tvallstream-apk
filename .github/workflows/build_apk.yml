@@ -18,10 +18,21 @@ jobs:
         with:
           flutter-version: 3.22.0
           channel: stable
-      - name: Setup NDK
+      - name: Fix Gradle Project
         run: |
-          echo "y" | sdkmanager --install "ndk;26.3.11579264" || true
-      - name: Build APK
+          cp -r lib /tmp/lib_backup
+          cp pubspec.yaml /tmp/pubspec_backup.yaml
+          cp -r assets /tmp/assets_backup || true
+          rm -rf android
+          flutter create --platforms=android -t app --overwrite .
+          rm -rf lib
+          mv /tmp/lib_backup lib
+          mv /tmp/pubspec_backup.yaml pubspec.yaml
+          mkdir -p assets/images
+          cp /tmp/assets_backup/images/logo.png assets/images/logo.png || true
+          # Add internet permission for video_player http
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" \/>\n    <application/' android/app/src/main/AndroidManifest.xml || true
+      - name: Build
         run: |
           flutter pub get
           flutter build apk --release
