@@ -15,5 +15,9 @@ dependencies:
 
 flutter:
   uses-material-design: true
+  assets: 
+    - assets/images/logo.png
+flutter:
+  uses-material-design: true
   assets:
-    - assets/logo.jpg
+    - assets/images/logo.png
