@@ -21,9 +21,8 @@ class _DashboardPageState extends State<DashboardPage> {
   String currentMode = 'LIVE';
   int focusedCat = 0;
   int focusedCh = 0;
-  bool focusOnCategories = true; // true = categorias, false = canais
-  List<FocusNode> catNodes = [];
-  List<FocusNode> chNodes = [];
+  bool onCategories = true;
+  final FocusNode mainFocus = FocusNode();
   List<Map<String, dynamic>> liveCats = [];
   List<Map<String, dynamic>> liveStreams = [];
   List<Map<String, dynamic>> vodCats = [];
@@ -31,19 +30,15 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map<String, dynamic>> seriesCats = [];
   List<Map<String, dynamic>> seriesStreams = [];
   bool loading = true;
-  String status = 'A carregar...';
+  String status = '';
 
   @override
   void initState() {
     super.initState();
     if (widget.initialFilter == 'MOVIES') currentMode = 'MOVIES';
     else if (widget.initialFilter == 'SERIES') currentMode = 'SERIES';
-    for (int i = 0; i < 100; i++) catNodes.add(FocusNode());
-    for (int i = 0; i < 500; i++) chNodes.add(FocusNode());
     _loadReal();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (catNodes.isNotEmpty) catNodes[0].requestFocus();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => mainFocus.requestFocus());
   }
 
   String get base {
@@ -53,7 +48,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _loadReal() async {
-    setState(() { loading = true; status = 'A carregar REAIS de $base'; });
+    setState(() { loading = true; });
     Future<List<Map<String, dynamic>>> fetchList(String url) async {
       try {
         final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
@@ -74,17 +69,17 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() {
       liveCats = lc; liveStreams = ls; vodCats = vc; vodStreams = vs; seriesCats = sc; seriesStreams = ss;
       loading = false;
-      status = '${ls.length} Live • ${vs.length} Filmes • ${ss.length} Séries • ID ${widget.macAddress}';
+      status = '${ls.length} Live • ${vs.length} Filmes • ${ss.length} Séries • ${widget.macAddress}';
       final cats = currentMode == 'LIVE' ? lc : currentMode == 'MOVIES' ? vc : sc;
       if (cats.isNotEmpty) {
         selectedCategoryId = cats[0]['category_id']?.toString() ?? 'all';
         selectedCategoryName = cats[0]['category_name']?.toString() ?? currentMode;
       }
-      // Foco inicial na primeira categoria para comando funcionar
-      Future.delayed(const Duration(milliseconds: 300), () {
-        if (mounted && catNodes.isNotEmpty) catNodes[0].requestFocus();
-      });
+      onCategories = true;
+      focusedCat = 0;
+      focusedCh = 0;
     });
+    Future.delayed(const Duration(milliseconds: 200), () { if (mounted) mainFocus.requestFocus(); });
   }
 
   List<Map<String, dynamic>> get cats => currentMode == 'LIVE' ? liveCats : currentMode == 'MOVIES' ? vodCats : seriesCats;
@@ -94,7 +89,9 @@ class _DashboardPageState extends State<DashboardPage> {
     return all.where((e) => (e['category_id']?.toString() ?? '') == selectedCategoryId).toList();
   }
 
-  void _play(Map<String, dynamic> ch) {
+  void _play(int idx) {
+    if (idx < 0 || idx >= items.length) return;
+    final ch = items[idx];
     final id = ch['stream_id']?.toString() ?? '';
     final name = ch['name']?.toString() ?? ch['title']?.toString() ?? 'Canal';
     String url = '';
@@ -104,215 +101,170 @@ class _DashboardPageState extends State<DashboardPage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerPage(streamUrl: url, channelName: name, macAddress: widget.macAddress)));
   }
 
-  void _selectCategory(int i) {
-    final id = cats[i]['category_id']?.toString() ?? 'all';
-    final name = cats[i]['category_name']?.toString() ?? 'Sem nome';
-    setState(() {
-      selectedCategoryId = id;
-      selectedCategoryName = name;
-      focusedCat = i;
-      focusedCh = 0;
-      focusOnCategories = false;
-    });
-    // Ao escolher categoria, vai para primeiro canal
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted && chNodes.isNotEmpty) chNodes[0].requestFocus();
-    });
-  }
+  KeyEventResult _handleKeys(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    
+    // OK - Select, Enter, GameButtonA (centro do comando Xiaomi), Space, Numpad Enter
+    bool isOk = event.logicalKey == LogicalKeyboardKey.select ||
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+        event.logicalKey == LogicalKeyboardKey.gameButton1 ||
+        event.logicalKey == LogicalKeyboardKey.space ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+        event.logicalKey.keyId == 0x100000091; // DPAD_CENTER em alguns Xiaomi
 
-  void _moveChannel(int delta) {
-    if (items.isEmpty) return;
-    int newIndex = focusedCh + delta;
-    if (newIndex < 0) newIndex = 0;
-    if (newIndex >= items.length) newIndex = items.length - 1;
-    setState(() => focusedCh = newIndex);
-    if (chNodes.isNotEmpty && newIndex < chNodes.length) chNodes[newIndex].requestFocus();
-  }
+    bool isUp = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    bool isDown = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    bool isLeft = event.logicalKey == LogicalKeyboardKey.arrowLeft;
+    bool isRight = event.logicalKey == LogicalKeyboardKey.arrowRight;
+    bool isBack = event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape || event.logicalKey == LogicalKeyboardKey.browserBack;
 
-  @override
-  void dispose() { for (var n in catNodes) n.dispose(); for (var n in chNodes) n.dispose(); super.dispose(); }
+    if (onCategories) {
+      if (isDown) {
+        setState(() => focusedCat = (focusedCat + 1) % cats.length);
+        return KeyEventResult.handled;
+      }
+      if (isUp) {
+        setState(() => focusedCat = (focusedCat - 1 + cats.length) % cats.length);
+        return KeyEventResult.handled;
+      }
+      if (isRight || isOk) {
+        // Entra na categoria e vai para canais
+        if (cats.isNotEmpty) {
+          final id = cats[focusedCat]['category_id']?.toString() ?? 'all';
+          final name = cats[focusedCat]['category_name']?.toString() ?? 'Todos';
+          setState(() {
+            selectedCategoryId = id;
+            selectedCategoryName = name;
+            onCategories = false;
+            focusedCh = 0;
+          });
+        }
+        return KeyEventResult.handled;
+      }
+    } else {
+      // Nos canais - grid 4 colunas
+      if (isDown) {
+        setState(() => focusedCh = (focusedCh + 4 < items.length) ? focusedCh + 4 : focusedCh);
+        return KeyEventResult.handled;
+      }
+      if (isUp) {
+        setState(() => focusedCh = (focusedCh - 4 >= 0) ? focusedCh - 4 : focusedCh);
+        return KeyEventResult.handled;
+      }
+      if (isRight) {
+        if ((focusedCh + 1) % 4 != 0 && focusedCh + 1 < items.length) {
+          setState(() => focusedCh++);
+        }
+        return KeyEventResult.handled;
+      }
+      if (isLeft) {
+        if (focusedCh % 4 == 0) {
+          // Volta para categorias
+          setState(() => onCategories = true);
+        } else {
+          setState(() => focusedCh--);
+        }
+        return KeyEventResult.handled;
+      }
+      if (isOk) {
+        _play(focusedCh);
+        return KeyEventResult.handled;
+      }
+      if (isBack) {
+        setState(() => onCategories = true);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
 
   void _switchMode(String mode) {
     setState(() {
       currentMode = mode;
       focusedCat = 0;
       focusedCh = 0;
-      focusOnCategories = true;
+      onCategories = true;
       final c = mode == 'LIVE' ? liveCats : mode == 'MOVIES' ? vodCats : seriesCats;
       if (c.isNotEmpty) {
         selectedCategoryId = c[0]['category_id']?.toString() ?? 'all';
         selectedCategoryName = c[0]['category_name']?.toString() ?? mode;
       }
     });
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted && catNodes.isNotEmpty) catNodes[0].requestFocus();
-    });
   }
+
+  @override
+  void dispose() { mainFocus.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
-      body: Column(children: [
-        Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(8), child: Row(children: [Expanded(child: Text('${widget.macAddress} • LIVE', style: const TextStyle(color: Colors.white70, fontSize: 10))), _modeBtn('LIVE', currentMode == 'LIVE'), const SizedBox(width: 6), _modeBtn('MOVIES', currentMode == 'MOVIES'), const SizedBox(width: 6), _modeBtn('SERIES', currentMode == 'SERIES')])),
-        Container(width: double.infinity, color: Colors.green.withOpacity(0.12), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Row(children: [Expanded(child: Text(status, style: const TextStyle(color: Colors.white70, fontSize: 9))), Text(focusOnCategories ? '← → Categorias | OK = Entrar' : 'Setas = Navegar | OK = Reproduzir | ← Voltar', style: const TextStyle(color: Color(0xFFC5A000), fontSize: 8))])),
-        if (loading) const Expanded(child: Center(child: CircularProgressIndicator(color: Color(0xFFC5A000))))
-        else Expanded(child: Row(children: [
-          // CATEGORIAS - esquerda
-          Container(
-            width: 230,
-            color: const Color(0xFF111111),
-            child: ListView.builder(
-              itemCount: cats.length,
-              itemBuilder: (ctx, i) {
-                final id = cats[i]['category_id']?.toString() ?? 'all';
-                final name = cats[i]['category_name']?.toString() ?? 'Sem nome';
-                final sel = id == selectedCategoryId;
-                final foc = focusedCat == i && focusOnCategories;
-                return Focus(
-                  focusNode: catNodes[i],
-                  autofocus: i == 0,
-                  onFocusChange: (has) { if (has) setState(() { focusedCat = i; focusOnCategories = true; }); },
-                  onKeyEvent: (node, event) {
-                    if (event is KeyDownEvent) {
-                      // Seta Baixo / Cima = navegar categorias
-                      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                        int next = (i + 1) % cats.length;
-                        setState(() => focusedCat = next);
-                        catNodes[next].requestFocus();
-                        return KeyEventResult.handled;
-                      }
-                      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                        int prev = (i - 1 + cats.length) % cats.length;
-                        setState(() => focusedCat = prev);
-                        catNodes[prev].requestFocus();
-                        return KeyEventResult.handled;
-                      }
-                      // Seta Direita = ir para canais
-                      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                        setState(() { focusOnCategories = false; focusedCh = 0; });
-                        if (chNodes.isNotEmpty) chNodes[0].requestFocus();
-                        return KeyEventResult.handled;
-                      }
-                      // OK / ENTER / GameButtonA = selecionar categoria e ir para canais
-                      if (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space) {
-                        _selectCategory(i);
-                        return KeyEventResult.handled;
-                      }
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: GestureDetector(
-                    onTap: () => _selectCategory(i),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: sel ? const Color(0xFFC5A000) : (foc ? const Color(0xFFFFD700).withOpacity(0.2) : Colors.transparent),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: foc ? const Color(0xFFFFD700) : (sel ? const Color(0xFFC5A000) : Colors.transparent), width: foc ? 2 : 1),
-                      ),
-                      child: Text(name, style: TextStyle(color: sel ? Colors.black : Colors.white, fontSize: 11, fontWeight: sel ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis),
+      body: Focus(
+        focusNode: mainFocus,
+        autofocus: true,
+        onKeyEvent: _handleKeys,
+        child: Column(children: [
+          Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(8), child: Row(children: [Expanded(child: Text('${widget.macAddress} • $currentMode • ${onCategories ? "CATEGORIAS" : "CANAIS"} • Use setas + OK', style: const TextStyle(color: Colors.white54, fontSize: 9))), _btn('LIVE', currentMode == 'LIVE'), const SizedBox(width: 6), _btn('MOVIES', currentMode == 'MOVIES'), const SizedBox(width: 6), _btn('SERIES', currentMode == 'SERIES')])),
+          Container(width: double.infinity, color: onCategories ? const Color(0xFFFFD700).withOpacity(0.15) : Colors.green.withOpacity(0.12), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Text(status + (onCategories ? ' • SETA DIREITA = Entrar nos canais' : ' • SETA ESQUERDA = Voltar categorias • OK = Reproduzir'), style: const TextStyle(color: Colors.white70, fontSize: 8))),
+          if (loading) const Expanded(child: Center(child: CircularProgressIndicator(color: Color(0xFFC5A000))))
+          else Expanded(child: Row(children: [
+            Container(
+              width: 230,
+              color: const Color(0xFF111111),
+              child: ListView.builder(
+                itemCount: cats.length,
+                itemBuilder: (ctx, i) {
+                  final id = cats[i]['category_id']?.toString() ?? 'all';
+                  final name = cats[i]['category_name']?.toString() ?? 'Sem nome';
+                  final sel = id == selectedCategoryId;
+                  final foc = i == focusedCat && onCategories;
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: foc ? const Color(0xFFFFD700) : (sel ? const Color(0xFFC5A000) : Colors.transparent),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: foc ? Colors.white : Colors.transparent, width: foc ? 2.5 : 0),
+                    ),
+                    child: Text(name, style: TextStyle(color: (foc || sel) ? Colors.black : Colors.white, fontSize: 11, fontWeight: foc ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  );
+                },
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$selectedCategoryName - ${items.length} canais', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: GridView.builder(
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, childAspectRatio: 1.9, crossAxisSpacing: 6, mainAxisSpacing: 6),
+                      itemCount: items.length,
+                      itemBuilder: (ctx, i) {
+                        final name = items[i]['name']?.toString() ?? items[i]['title']?.toString() ?? 'Sem nome';
+                        final foc = i == focusedCh && !onCategories;
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: foc ? const Color(0xFFFFD700) : const Color(0xFF1E1E1E),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: foc ? Colors.white : Colors.white10, width: foc ? 3 : 1),
+                            boxShadow: foc ? [BoxShadow(color: const Color(0xFFFFD700).withOpacity(0.6), blurRadius: 12)] : [],
+                          ),
+                          child: Center(child: Padding(padding: const EdgeInsets.all(4), child: Text(name, style: TextStyle(color: foc ? Colors.black : Colors.white, fontSize: foc ? 9 : 8, fontWeight: foc ? FontWeight.bold : FontWeight.normal), textAlign: TextAlign.center, maxLines: 2))),
+                        );
+                      },
                     ),
                   ),
-                );
-              },
+                ]),
+              ),
             ),
-          ),
-          // CANAIS - direita
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('$selectedCategoryName - ${items.length} canais', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, childAspectRatio: 1.9, crossAxisSpacing: 6, mainAxisSpacing: 6),
-                    itemCount: items.length,
-                    itemBuilder: (ctx, i) {
-                      final it = items[i];
-                      final name = it['name']?.toString() ?? it['title']?.toString() ?? 'Sem nome';
-                      final foc = focusedCh == i && !focusOnCategories;
-                      final icon = it['stream_icon']?.toString() ?? it['cover']?.toString() ?? '';
-                      return Focus(
-                        focusNode: chNodes[i],
-                        autofocus: i == 0 && !focusOnCategories,
-                        onFocusChange: (has) { if (has) setState(() { focusedCh = i; focusOnCategories = false; }); },
-                        onKeyEvent: (node, event) {
-                          if (event is KeyDownEvent) {
-                            // Grid 4 colunas
-                            if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                              if ((i + 1) % 4 == 0) {
-                                // Ultima coluna - fica
-                                return KeyEventResult.handled;
-                              }
-                              _moveChannel(1);
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                              if (i % 4 == 0) {
-                                // Primeira coluna - volta para categorias
-                                setState(() => focusOnCategories = true);
-                                if (catNodes.isNotEmpty) catNodes[focusedCat].requestFocus();
-                                return KeyEventResult.handled;
-                              }
-                              _moveChannel(-1);
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                              _moveChannel(4);
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                              _moveChannel(-4);
-                              return KeyEventResult.handled;
-                            }
-                            // OK = Reproduzir canal
-                            if (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space) {
-                              _play(it);
-                              return KeyEventResult.handled;
-                            }
-                            // Voltar
-                            if (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape) {
-                              setState(() => focusOnCategories = true);
-                              if (catNodes.isNotEmpty) catNodes[focusedCat].requestFocus();
-                              return KeyEventResult.handled;
-                            }
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        child: GestureDetector(
-                          onTap: () => _play(it),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: foc ? const Color(0xFFFFD700) : const Color(0xFF1E1E1E),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: foc ? Colors.white : Colors.white10, width: foc ? 2.5 : 1),
-                              boxShadow: foc ? [BoxShadow(color: const Color(0xFFFFD700).withOpacity(0.4), blurRadius: 10)] : [],
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (icon.isNotEmpty) Image.network(icon, width: 28, height: 28, errorBuilder: (c,e,s) => Icon(Icons.tv, color: foc ? Colors.black : Colors.white70, size: 22)),
-                                if (icon.isEmpty) Icon(Icons.tv, color: foc ? Colors.black : Colors.white70, size: 22),
-                                const SizedBox(height: 3),
-                                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(name, style: TextStyle(color: foc ? Colors.black : Colors.white, fontSize: 9, fontWeight: foc ? FontWeight.bold : FontWeight.normal), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ]),
-            ),
-          ),
-        ]))
-      ]),
+          ]))
+        ]),
+      ),
     );
   }
 
-  Widget _modeBtn(String mode, bool active) => GestureDetector(onTap: () => _switchMode(mode), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: active ? const Color(0xFFC5A000) : Colors.white12, borderRadius: BorderRadius.circular(3)), child: Text(mode, style: TextStyle(color: active ? Colors.black : Colors.white, fontSize: 9, fontWeight: FontWeight.bold))));
+  Widget _btn(String mode, bool active) => GestureDetector(onTap: () => _switchMode(mode), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: active ? const Color(0xFFC5A000) : Colors.white12, borderRadius: BorderRadius.circular(3)), child: Text(mode, style: TextStyle(color: active ? Colors.black : Colors.white, fontSize: 9, fontWeight: FontWeight.bold))));
 }
