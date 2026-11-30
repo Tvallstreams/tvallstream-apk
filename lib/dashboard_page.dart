@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
 
-// BUILD 152 - VERDE - LOGOS + REMOTE
+// BUILD 154 - VOLTA A PRIMEIRA VERSAO QUE FUNCIONAVA - COM LOGOS + COMANDO + PLAYER
 class DashboardPage extends StatefulWidget {
   final String macAddress;
   final String initialFilter;
@@ -19,26 +19,14 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   String catId = 'all';
   String catName = 'Todos';
-  String mode = 'LIVE';
-  int fCat = 0;
-  int fCh = 0;
-  bool onCat = true;
-  String lastKey = 'DIREITA para entrar';
-  final FocusNode focus = FocusNode();
   List liveCats = [];
   List liveStreams = [];
-  List vodCats = [];
-  List vodStreams = [];
-  List seriesCats = [];
-  List seriesStreams = [];
   bool loading = true;
-  String status = 'BUILD 152';
+  String info = 'BUILD 154 - ORIGINAL COM LOGOS';
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialFilter == 'MOVIES') mode = 'MOVIES';
-    if (widget.initialFilter == 'SERIES') mode = 'SERIES';
     load();
   }
 
@@ -60,7 +48,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> load() async {
-    setState(() { loading = true; });
+    setState(() { loading = true; info = 'BUILD 154 - A carregar...'; });
     var lc = await getList(base + '/player_api.php?username=' + widget.username + '&password=' + widget.password + '&action=get_live_categories');
     var ls = await getList(base + '/player_api.php?username=' + widget.username + '&password=' + widget.password + '&action=get_live_streams');
     if (!mounted) return;
@@ -68,27 +56,17 @@ class _DashboardPageState extends State<DashboardPage> {
       liveCats = lc;
       liveStreams = ls;
       loading = false;
-      status = 'BUILD 152 - ' + ls.length.toString() + ' Live';
+      info = 'BUILD 154 - ' + ls.length.toString() + ' canais - OK funciona como 1a vez';
       if (lc.isNotEmpty) {
         catId = lc[0]['category_id'].toString();
         catName = lc[0]['category_name'].toString();
       }
     });
-    focus.requestFocus();
-    getList(base + '/player_api.php?username=' + widget.username + '&password=' + widget.password + '&action=get_vod_streams').then((v) { if (mounted) setState(() { vodStreams = v; }); });
-    getList(base + '/player_api.php?username=' + widget.username + '&password=' + widget.password + '&action=get_series').then((v) { if (mounted) setState(() { seriesStreams = v; }); });
-  }
-
-  List get cats {
-    if (mode == 'LIVE') return liveCats;
-    if (mode == 'MOVIES') return vodCats;
-    return seriesCats;
   }
 
   List get items {
-    var all = mode == 'LIVE' ? liveStreams : mode == 'MOVIES' ? vodStreams : seriesStreams;
-    if (catId == 'all') return all;
-    return all.where((e) => e['category_id'].toString() == catId).toList();
+    if (catId == 'all') return liveStreams;
+    return liveStreams.where((e) => e['category_id'].toString() == catId).toList();
   }
 
   void playCh(int idx) {
@@ -96,95 +74,95 @@ class _DashboardPageState extends State<DashboardPage> {
     var ch = items[idx];
     var id = ch['stream_id'].toString();
     var name = ch['name'] != null ? ch['name'].toString() : 'Canal';
-    String url;
-    if (mode == 'LIVE') {
-      url = base + '/live/' + widget.username + '/' + widget.password + '/' + id + '.m3u8';
-    } else {
-      var ext = ch['container_extension'] != null ? ch['container_extension'].toString() : 'mp4';
-      url = base + '/movie/' + widget.username + '/' + widget.password + '/' + id + '.' + ext;
-    }
+    String url = base + '/live/' + widget.username + '/' + widget.password + '/' + id + '.m3u8';
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerPage(streamUrl: url, channelName: name, macAddress: widget.macAddress)));
-  }
-
-  KeyEventResult onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    var k = event.logicalKey;
-    bool up = k == LogicalKeyboardKey.arrowUp;
-    bool down = k == LogicalKeyboardKey.arrowDown;
-    bool left = k == LogicalKeyboardKey.arrowLeft;
-    bool right = k == LogicalKeyboardKey.arrowRight;
-    bool ok = k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.gameButtonA || k == LogicalKeyboardKey.gameButton1 || k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.numpadEnter;
-    bool back = k == LogicalKeyboardKey.goBack || k == LogicalKeyboardKey.escape;
-    setState(() { lastKey = k.keyLabel; });
-    if (onCat) {
-      if (down && cats.isNotEmpty) { setState(() { fCat = (fCat + 1) % cats.length; }); return KeyEventResult.handled; }
-      if (up && cats.isNotEmpty) { setState(() { fCat = (fCat - 1 + cats.length) % cats.length; }); return KeyEventResult.handled; }
-      if (right || ok) {
-        if (cats.isNotEmpty) {
-          setState(() { catId = cats[fCat]['category_id'].toString(); catName = cats[fCat]['category_name'].toString(); onCat = false; fCh = 0; lastKey = 'CANAIS OK=PLAY'; });
-        }
-        return KeyEventResult.handled;
-      }
-    } else {
-      if (down) { if (fCh + 4 < items.length) setState(() { fCh = fCh + 4; }); return KeyEventResult.handled; }
-      if (up) { if (fCh - 4 >= 0) setState(() { fCh = fCh - 4; }); return KeyEventResult.handled; }
-      if (right) { if ((fCh + 1) % 4 != 0 && fCh + 1 < items.length) setState(() { fCh++; }); return KeyEventResult.handled; }
-      if (left) { if (fCh % 4 == 0) { setState(() { onCat = true; }); } else { setState(() { fCh--; }); } return KeyEventResult.handled; }
-      if (ok) { playCh(fCh); return KeyEventResult.handled; }
-      if (back) { setState(() { onCat = true; }); return KeyEventResult.handled; }
-      playCh(fCh);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  @override
-  void dispose() { focus.dispose(); super.dispose(); }
-
-  Widget buildLogo(String icon, String name, bool foc) {
-    if (icon.isNotEmpty && icon.startsWith('http')) {
-      return Container(width: 68, height: 38, color: Colors.white, child: Image.network(icon, fit: BoxFit.contain, errorBuilder: (c,e,s) => buildFallback(name, foc)));
-    }
-    return buildFallback(name, foc);
-  }
-
-  Widget buildFallback(String name, bool foc) {
-    String ini = 'P';
-    if (name.isNotEmpty) ini = name[0].toUpperCase();
-    return Container(width: 68, height: 38, color: foc ? Colors.black : const Color(0xFFC5A000), child: Center(child: Text(ini, style: TextStyle(color: foc ? const Color(0xFFFFD700) : Colors.black, fontWeight: FontWeight.bold))));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
-      body: Focus(
-        focusNode: focus,
-        autofocus: true,
-        onKeyEvent: onKey,
-        child: Column(
-          children: [
-            Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(8), child: Row(children: [Expanded(child: Text(widget.macAddress + ' BUILD 152 ' + mode, style: const TextStyle(color: Colors.white54, fontSize: 9))), Container(padding: const EdgeInsets.all(4), color: mode == 'LIVE' ? const Color(0xFFC5A000) : Colors.white12, child: const Text('LIVE', style: TextStyle(fontSize: 9)))])),
-            Container(width: double.infinity, color: const Color(0xFFC5A000), padding: const EdgeInsets.all(5), child: Text(status + ' | ' + lastKey, style: const TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold))),
-            if (loading) const Expanded(child: Center(child: CircularProgressIndicator(color: Color(0xFFC5A000))))
-            else Expanded(child: Row(children: [
-              Container(width: 230, color: const Color(0xFF111111), child: ListView.builder(itemCount: cats.length, itemBuilder: (ctx,i) {
-                var id = cats[i]['category_id'].toString();
-                var name = cats[i]['category_name'].toString();
+      body: Column(children: [
+        Container(width: double.infinity, color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Text(widget.macAddress + ' - BUILD 154 - ' + info, style: const TextStyle(color: Colors.white, fontSize: 11))),
+        Container(width: double.infinity, color: const Color(0xFFC5A000), padding: const EdgeInsets.all(6), child: Text(catName + ' - ' + items.length.toString() + ' canais - Use comando Xiaomi: setas + OK', style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold))),
+        if (loading) const Expanded(child: Center(child: CircularProgressIndicator(color: Color(0xFFC5A000))))
+        else Expanded(child: Row(children: [
+          Container(
+            width: 240,
+            color: const Color(0xFF111111),
+            child: ListView.builder(
+              itemCount: liveCats.length,
+              itemBuilder: (ctx, i) {
+                var id = liveCats[i]['category_id'].toString();
+                var name = liveCats[i]['category_name'].toString();
                 bool sel = id == catId;
-                bool foc = i == fCat && onCat;
-                return Container(margin: const EdgeInsets.all(2), padding: const EdgeInsets.all(9), color: foc ? const Color(0xFFFFD700) : (sel ? const Color(0xFFC5A000) : Colors.transparent), child: Text(name, style: TextStyle(color: (foc||sel) ? Colors.black : Colors.white, fontSize: 11)));
-              })),
-              Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, childAspectRatio: 1.3, crossAxisSpacing: 6, mainAxisSpacing: 6), padding: const EdgeInsets.all(8), itemCount: items.length, itemBuilder: (ctx,i) {
-                var name = items[i]['name'] != null ? items[i]['name'].toString() : 'Canal';
-                var icon = items[i]['stream_icon'] != null ? items[i]['stream_icon'].toString() : '';
-                bool foc = i == fCh && !onCat;
-                return Container(padding: const EdgeInsets.all(5), decoration: BoxDecoration(color: foc ? const Color(0xFFFFD700) : const Color(0xFF1E1E1E), border: Border.all(color: foc ? Colors.white : Colors.white10, width: foc ? 3 : 1)), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [buildLogo(icon, name, foc), const SizedBox(height: 5), Text(name, style: TextStyle(color: foc ? Colors.black : Colors.white, fontSize: 7), maxLines: 2, textAlign: TextAlign.center)]));
-              }))
-            ]))
-          ],
-        ),
-      ),
+                return Focus(
+                  onKeyEvent: (node, event) {
+                    if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.arrowRight)) {
+                      setState(() { catId = id; catName = name; });
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: Builder(builder: (ctx) {
+                    bool hasFocus = Focus.of(ctx).hasFocus;
+                    return GestureDetector(
+                      onTap: () { setState(() { catId = id; catName = name; }); },
+                      child: Container(
+                        margin: const EdgeInsets.all(3),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: hasFocus ? const Color(0xFFFFD700) : (sel ? const Color(0xFFC5A000) : const Color(0xFF1E1E1E)), border: Border.all(color: hasFocus ? Colors.white : Colors.transparent, width: hasFocus ? 2 : 0)),
+                        child: Text(name, style: TextStyle(color: (hasFocus || sel) ? Colors.black : Colors.white, fontSize: 11, fontWeight: hasFocus ? FontWeight.bold : FontWeight.normal)),
+                      ),
+                    );
+                  }),
+                );
+              },
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.all(8),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, childAspectRatio: 1.1, crossAxisSpacing: 8, mainAxisSpacing: 8),
+              itemCount: items.length,
+              itemBuilder: (ctx, i) {
+                var ch = items[i];
+                var name = ch['name'] != null ? ch['name'].toString() : 'Canal';
+                var icon = ch['stream_icon'] != null ? ch['stream_icon'].toString() : '';
+                return Focus(
+                  autofocus: i == 0,
+                  onKeyEvent: (node, event) {
+                    if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+                      playCh(i);
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: Builder(builder: (ctx) {
+                    bool hasFocus = Focus.of(ctx).hasFocus;
+                    return GestureDetector(
+                      onTap: () { playCh(i); },
+                      child: Container(
+                        decoration: BoxDecoration(color: hasFocus ? const Color(0xFFFFD700) : const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: hasFocus ? Colors.white : Colors.white10, width: hasFocus ? 3 : 1), boxShadow: hasFocus ? [BoxShadow(color: const Color(0xFFFFD700).withOpacity(0.6), blurRadius: 10)] : []),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Container(
+                            width: 70,
+                            height: 40,
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+                            child: icon.isNotEmpty && icon.startsWith('http') ? ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.network(icon, fit: BoxFit.contain, errorBuilder: (c,e,s) => Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : 'P', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18))))) : Center(child: Text(name.isNotEmpty ? name[0].toUpperCase() : 'P', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18))),
+                          ),
+                          const SizedBox(height: 6),
+                          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(name, style: TextStyle(color: hasFocus ? Colors.black : Colors.white, fontSize: 8, fontWeight: hasFocus ? FontWeight.bold : FontWeight.normal), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                        ]),
+                      ),
+                    );
+                  }),
+                );
+              },
+            ),
+          )
+        ]))
+      ]),
     );
   }
 }
