@@ -1,21 +1,16 @@
 name: tvallstream
 description: TvAllStream Android TV
 publish_to: 'none'
-version: 1.0.0+157
-
+version: 1.0.0+161
 environment:
   sdk: ">=3.0.0 <4.0.0"
-
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.0
   video_player: ^2.8.6
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
-
 flutter:
   uses-material-design: true
