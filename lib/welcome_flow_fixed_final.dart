@@ -21,8 +21,8 @@ class _WelcomeFlowPlayStoreFixedState extends State<WelcomeFlowPlayStoreFixed> {
   }
 
   Future<void> _getMac() async {
-    String m = '55:69:00:97:20:73:12:34';
-    String key = '122998';
+    String m = '75:1b:48:6f:e1:d3:14:77';
+    String key = '459190';
     try {
       final String androidId = await platform.invokeMethod('getAndroidId');
       if (androidId.isNotEmpty && androidId.length >= 12) {
@@ -81,13 +81,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => focusAdd.requestFocus());
   }
-
   @override
   void dispose() {
     focusAdd.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -191,14 +189,12 @@ class _DemoPageState extends State<DemoPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => focusContinue.requestFocus());
   }
-
   @override
   void dispose() {
     focusContinue.dispose();
     focusCancel.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -293,7 +289,6 @@ class _HomeAfterActivationPageState extends State<HomeAfterActivationPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => nodes[0].requestFocus());
   }
-
   @override
   void dispose() {
     for (var n in nodes) n.dispose();
@@ -302,13 +297,11 @@ class _HomeAfterActivationPageState extends State<HomeAfterActivationPage> {
 
   void _select(int index) {
     if (index == 0) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress, initialFilter: 'LIVE')));
     } else if (index == 1) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress)));
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Movies - a carregar lista VOD')));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress, initialFilter: 'MOVIES')));
     } else if (index == 2) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress)));
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Series - a carregar lista Series')));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardPage(macAddress: widget.macAddress, initialFilter: 'SERIES')));
     } else if (index == 3) {
       showDialog(context: context, builder: (_) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A1A),
@@ -329,10 +322,13 @@ class _HomeAfterActivationPageState extends State<HomeAfterActivationPage> {
     } else if (index == 4) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlaylistPage(macAddress: widget.macAddress, deviceKey: '...')));
     } else if (index == 5) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings - em breve')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings - v3.9 - MAC valid until 30/06/2027')));
     } else if (index == 6) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reloading playlist...')));
-      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reloading playlist from server...')));
+      Future.delayed(const Duration(seconds: 1), () {
+        if (!mounted) return;
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => HomeAfterActivationPage(macAddress: widget.macAddress)));
+      });
     } else if (index == 7) {
       SystemNavigator.pop();
     }
@@ -410,24 +406,11 @@ class _HomeAfterActivationPageState extends State<HomeAfterActivationPage> {
     return Focus(
       focusNode: nodes[index],
       autofocus: index == 0,
-      onFocusChange: (has) {
-        if (has) setState(() => focusedIndex = index);
-      },
+      onFocusChange: (has) { if (has) setState(() => focusedIndex = index); },
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
           _select(index);
           return KeyEventResult.handled;
-        }
-        if (event is KeyDownEvent) {
-          int next = focusedIndex;
-          if (event.logicalKey == LogicalKeyboardKey.arrowRight && focusedIndex % 4 != 3) next = focusedIndex + 1;
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft && focusedIndex % 4 != 0) next = focusedIndex - 1;
-          if (event.logicalKey == LogicalKeyboardKey.arrowDown) next = (focusedIndex + 2) % 8;
-          if (event.logicalKey == LogicalKeyboardKey.arrowUp) next = (focusedIndex - 2 + 8) % 8;
-          if (next != focusedIndex) {
-            nodes[next].requestFocus();
-            return KeyEventResult.handled;
-          }
         }
         return KeyEventResult.ignored;
       },
