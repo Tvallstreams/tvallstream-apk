@@ -1,4 +1,4 @@
-name: Build APK - BUILD 198 RESTAURADO + Cleartext + Java17
+name: Build APK - BUILD 202 TvAllStream sem Plus + Cleartext + Java17
 
 on:
   push:
@@ -26,28 +26,29 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Setup Android folder SEM apagar lib
+      - name: Setup Android folder SEM apagar lib + Nome TvAllStream
         run: |
-          # BUILD 198 FIX: NUNCA usa --overwrite, nao apaga lib/main.dart
-          # Cria projeto temporario e copia SO a pasta android
           if [ ! -d "android" ]; then
             mkdir -p /tmp/flutter_tmp
             flutter create --platforms=android --project-name tvallstream_plus /tmp/flutter_tmp --overwrite
             cp -r /tmp/flutter_tmp/android ./android
-            echo "android copiado de tmp, lib preservada"
           fi
           ls -la lib/
-          cat lib/main.dart | head -20
           flutter pub get
 
-      - name: PATCH AndroidManifest - allow http
+      - name: PATCH AndroidManifest - TvAllStream sem Plus + allow http
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
+            # Tira o + : tvallstream_plus -> TvAllStream
+            sed -i 's/tvallstream_plus/TvAllStream/g' $MANIFEST
+            sed -i 's/tvallstream_plus/TvAllStream/g' android/app/build.gradle || true
+            sed -i 's/tvallstream_plus/TvAllStream/g' android/app/build.gradle.kts || true
             if ! grep -q "usesCleartextTraffic" $MANIFEST; then
               sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $MANIFEST
             fi
           fi
+          cat $MANIFEST | head -20
 
       - name: Build APK
         run: flutter build apk --release
