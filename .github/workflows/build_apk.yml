@@ -1,4 +1,4 @@
-name: Build APK - BUILD 195 Player Tudo + Cleartext
+name: Build APK - BUILD 196 Player Tudo + Cleartext + Java17
 
 on:
   push:
@@ -10,7 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.22.0'
@@ -27,20 +33,12 @@ jobs:
       - name: PATCH AndroidManifest - allow http
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          echo "=== Antes ==="
-          cat $MANIFEST || echo "no manifest"
           if [ -f "$MANIFEST" ]; then
             if ! grep -q "usesCleartextTraffic" $MANIFEST; then
               sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $MANIFEST
-              echo "PATCH aplicado"
             fi
-            # Garante INTERNET permission
-            if ! grep -q "android.permission.INTERNET" $MANIFEST; then
-              sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' $MANIFEST
-            fi
-            echo "=== Depois ==="
-            cat $MANIFEST
           fi
+          cat $MANIFEST
 
       - name: Build APK
         run: flutter build apk --release
