@@ -1,3 +1,20 @@
-// main.dart - BUILD 205 MINIMAL - So abre, sem nada que possa crashar
+// main.dart - BUILD 218 - APP COMPLETO - NAO E MINIMAL
 import 'package:flutter/material.dart';
-void main(){ runApp(const MaterialApp(debugShowCheckedModeBanner:false, home: Scaffold(backgroundColor: Color(0xFF0A0A0A), body: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text('TvAllStream', style: TextStyle(color: Color(0xFFFFD700), fontSize:40, fontWeight: FontWeight.bold)), SizedBox(height:10), Text('BUILD 205 - ABRIU!', style: TextStyle(color: Colors.white, fontSize:20)), SizedBox(height:10), Text('Se ves isto, o problema era o cache', style: TextStyle(color: Colors.grey)), ]))))); }
+import 'welcome_page.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const TvAllStreamApp());
+}
+
+class TvAllStreamApp extends StatelessWidget {
+  const TvAllStreamApp({super.key});
+  @override Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TvAllStream',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: const Color(0xFF0A0A0A)),
+      home: const WelcomePage(),
+    );
+  }
+}
