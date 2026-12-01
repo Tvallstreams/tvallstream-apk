@@ -1,9 +1,12 @@
-name: Build APK - BUILD 196 Player Tudo + Cleartext + Java17
+name: Build APK - BUILD 197 Player Tudo + Cleartext + Java17 + Permissao
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
