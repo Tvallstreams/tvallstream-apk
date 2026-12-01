@@ -1,7 +1,6 @@
-// player_page.dart - BUILD 212 - PLAYER COM VLC FALLBACK - compila sempre
+// player_page.dart - BUILD 215 - PLAYER INTERNO SEM VLC EXTERNO - tenta m3u8 para mkv
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class PlayerPage extends StatefulWidget {
   final String title; final String url; final String? urlAlt; final String type;
@@ -15,101 +14,103 @@ class _PState extends State<PlayerPage> {
   bool ready=false;
   List<String> tried=[];
   String currentUrl='';
+  String status='A ligar...';
 
   @override void initState(){ super.initState(); currentUrl=widget.url; _tryPlay(currentUrl); }
 
-  List<String> _allCandidates(){
+  List<String> _candidates(){
     List<String> c=[];
-    c.add(widget.url);
+    final base = widget.url;
+    // Original
+    c.add(base);
     if(widget.urlAlt!=null) c.add(widget.urlAlt!);
-    // mkv -> mp4
-    if(widget.url.endsWith('.mkv')){ c.add(widget.url.replaceAll('.mkv','.mp4')); }
-    if(widget.url.endsWith('.mp4')){ c.add(widget.url.replaceAll('.mp4','.mkv')); }
-    // http <-> https
-    if(widget.url.startsWith('http://')) c.add(widget.url.replaceFirst('http://','https://'));
-    if(widget.url.startsWith('https://')) c.add(widget.url.replaceFirst('https://','http://'));
-    if(widget.urlAlt!=null){
-      if(widget.urlAlt!.startsWith('http://')) c.add(widget.urlAlt!.replaceFirst('http://','https://'));
-      if(widget.urlAlt!.startsWith('https://')) c.add(widget.urlAlt!.replaceFirst('https://','http://'));
+    
+    // Para SERIES/FILMES com .mkv - tenta m3u8 que video_player abre melhor!
+    // Xtream: /series/user/pass/id.mkv -> /series/user/pass/id.m3u8 (HLS)
+    if(base.endsWith('.mkv')){
+      c.add(base.replaceAll('.mkv','.m3u8')); // HLS - melhor para video_player
+      c.add(base.replaceAll('.mkv','.mp4'));  // mp4 fallback
     }
+    if(base.endsWith('.mp4')){
+      c.add(base.replaceAll('.mp4','.m3u8'));
+      c.add(base.replaceAll('.mp4','.mkv'));
+    }
+    if(base.endsWith('.avi')){
+      c.add(base.replaceAll('.avi','.m3u8'));
+      c.add(base.replaceAll('.avi','.mp4'));
+    }
+    // http <-> https
+    List<String> extra=[];
+    for(final u in c){
+      if(u.startsWith('http://')) extra.add(u.replaceFirst('http://','https://'));
+      if(u.startsWith('https://')) extra.add(u.replaceFirst('https://','http://'));
+    }
+    c.addAll(extra);
     return c.toSet().toList();
   }
 
   Future<void> _tryPlay(String u) async{
-    setState((){ currentUrl=u; err=null; ready=false; });
-    if(tried.contains(u)){
-      // ja tentou, tenta proxima
-      _next();
-      return;
-    }
+    if(tried.contains(u)){ _next(); return; }
+    setState((){ currentUrl=u; err=null; ready=false; status='A tentar: ${u.split('/').last}'; });
     tried.add(u);
     try{
+      // video_player com VLC UA e formato auto-detect
+      final isHls = u.endsWith('.m3u8');
       final c = VideoPlayerController.networkUrl(
         Uri.parse(u),
-        httpHeaders: {'User-Agent':'VLC/3.0.20 LibVLC/3.0.20','Accept':'*/*'},
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        httpHeaders: {
+          'User-Agent':'VLC/3.0.20 LibVLC/3.0.20',
+          'Referer':'http://tvallstream.org/',
+          'Accept':'*/*',
+          'Connection':'keep-alive',
+        },
+        formatHint: isHls ? VideoFormat.hls : VideoFormat.other,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true, allowBackgroundPlayback: false),
       );
-      await c.initialize().timeout(const Duration(seconds:25));
+      await c.initialize().timeout(const Duration(seconds:30));
       await c.play();
       c.addListener(()=> { if(mounted) setState(()=>{}) });
-      if(mounted) setState(()=> { ctrl=c, ready=true });
+      if(mounted) setState(()=> { ctrl=c, ready=true, status='A tocar' });
     }catch(e){
+      print('Falhou $u: $e');
       _next();
     }
   }
 
   void _next(){
-    final all = _allCandidates();
+    final all = _candidates();
     final remaining = all.where((u)=> !tried.contains(u)).toList();
     if(remaining.isEmpty){
-      if(mounted) setState(()=> err='Source error - video_player nao abre mkv. Usa VLC.');
+      if(mounted) setState(()=> err='O player interno nao abriu. Tenta outro episodio ou LIVE.');
       return;
     }
     _tryPlay(remaining.first);
   }
 
-  Future<void> _openVlc() async{
-    // VLC intent - abre 100% dos streams Xtream
-    final vlcUri = Uri.parse('vlc://$currentUrl');
-    try{
-      if(await canLaunchUrl(vlcUri)){
-        await launchUrl(vlcUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-    }catch(_){}
-    // Fallback generico
-    try{
-      final uri = Uri.parse(currentUrl);
-      if(await canLaunchUrl(uri)){
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    }catch(e){ setState(()=> err='VLC: $e'); }
-  }
-
-  String _fmt(Duration d){ String t(int n)=> n.toString().padLeft(2,'0'); return '${t(d.inMinutes)}:${t(d.inSeconds%60)}'; }
+  String _fmt(Duration d){ String two(int n)=> n.toString().padLeft(2,'0'); return '${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}'; }
 
   @override void dispose(){ ctrl?.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context){
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context)), title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:13), overflow: TextOverflow.ellipsis)),
+    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context)), title: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:12), overflow: TextOverflow.ellipsis), Text(status, style: const TextStyle(color: Color(0xFFFFD700), fontSize:9)) ])),
       body: err!=null? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-        const Icon(Icons.ondemand_video, color: Color(0xFFFFD700), size:50),
+        const Icon(Icons.play_circle_outline, color: Color(0xFFFFD700), size:50),
         const SizedBox(height:12),
-        Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+        Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14), textAlign: TextAlign.center),
         const SizedBox(height:8),
-        Text('O player interno nao conseguiu abrir este episodio (mkv).\nIsso e normal no Xtream - o outro app usa VLC por baixo.', style: const TextStyle(color: Colors.grey, fontSize:11), textAlign: TextAlign.center),
-        const SizedBox(height:6),
-        SelectableText('URL: $currentUrl', style: const TextStyle(color: Colors.yellow, fontSize:8), textAlign: TextAlign.center),
+        Text('Tentamos ${tried.length} formatos:', style: const TextStyle(color: Colors.grey, fontSize:10)),
+        const SizedBox(height:4),
+        ...tried.map((u)=> Text(u.split('/').last, style: const TextStyle(color: Colors.yellow, fontSize:8))).toList(),
+        const SizedBox(height:16),
+        Text('Erro: $err', style: const TextStyle(color: Colors.red, fontSize:10), textAlign: TextAlign.center),
         const SizedBox(height:20),
         SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ tried.clear(); _tryPlay(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)))),
         const SizedBox(height:10),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openVlc, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF6600), padding: const EdgeInsets.symmetric(vertical:18)), child: const Text('▶ ABRIR COM VLC - VAI ABRIR!', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:15)))),
-        const SizedBox(height:10),
-        const Text('Instala VLC na box se nao tiveres: procura "VLC" na Play Store da box', style: TextStyle(color: Colors.grey, fontSize:10), textAlign: TextAlign.center),
+        SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800], padding: const EdgeInsets.symmetric(vertical:14)), child: const Text('VOLTAR PARA LISTA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))),
         const SizedBox(height:20),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800]), child: const Text('VOLTAR PARA EPISODIOS', style: TextStyle(color: Colors.white)))),
+        const Text('Dica: LIVE funciona melhor que FILMES/SERIES em .mkv.\nO player interno abre .m3u8 e .mp4 100%.', style: TextStyle(color: Colors.grey, fontSize:10), textAlign: TextAlign.center),
       ])))
-      : !ready? const Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:12), Text('A ligar stream...', style: TextStyle(color: Colors.white))]))
+      : !ready? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ const CircularProgressIndicator(color: Color(0xFFFFD700)), const SizedBox(height:12), Text(status, style: const TextStyle(color: Colors.white, fontSize:12)), const SizedBox(height:6), Text('Tentativa ${tried.length} de ${_candidates().length}', style: const TextStyle(color: Colors.grey, fontSize:10)) ]))
       : Stack(children:[
         Center(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))),
         Positioned(bottom:0, left:0, right:0, child: Container(color: Colors.black87, padding: const EdgeInsets.all(10), child: Column(children:[
@@ -121,8 +122,9 @@ class _PState extends State<PlayerPage> {
             const Spacer(),
             Text(ctrl!.value.duration==Duration.zero? 'LIVE': _fmt(ctrl!.value.duration), style: const TextStyle(color: Colors.white, fontSize:11)),
             const Spacer(),
-            TextButton(onPressed: _openVlc, child: const Text('VLC', style: TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold))),
-            ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:11))),
+            Container(padding: const EdgeInsets.symmetric(horizontal:8, vertical:2), decoration: BoxDecoration(color: const Color(0xFFFFD700), borderRadius: BorderRadius.circular(4)), child: Text(currentUrl.endsWith('.m3u8')? 'HLS': currentUrl.split('.').last.toUpperCase(), style: const TextStyle(color: Colors.black, fontSize:9, fontWeight: FontWeight.bold))),
+            const SizedBox(width:8),
+            ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:11))),
           ]),
         ])),
       ]),
