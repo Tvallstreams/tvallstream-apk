@@ -1,7 +1,7 @@
 name: tvallstream
-description: TvAllStream
+description: TvAllStream - IPTV Player
 publish_to: 'none'
-version: 1.0.0+210
+version: 1.0.0+212
 environment:
   sdk: '>=3.0.0 <4.0.0'
 dependencies:
@@ -10,7 +10,6 @@ dependencies:
   http: ^1.2.0
   shared_preferences: ^2.2.2
   video_player: ^2.9.5
-  better_player_plus: ^0.0.84
   url_launcher: ^6.3.0
 dev_dependencies:
   flutter_test:
