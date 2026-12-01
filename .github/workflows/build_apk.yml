@@ -1,4 +1,4 @@
-name: Build APK - BUILD 194 Player Tudo + Cleartext
+name: Build APK - BUILD 195 Player Tudo + Cleartext
 
 on:
   push:
@@ -20,31 +20,30 @@ jobs:
       - name: Setup Flutter project
         run: |
           if [ ! -d "android" ]; then
-            flutter create --platforms=android --project-name tvallstream_plus .
-            rm -rf lib/main.dart
+            flutter create --platforms=android --project-name tvallstream_plus . --overwrite
           fi
           flutter pub get
 
       - name: PATCH AndroidManifest - allow http
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          echo "=== Manifest antes ==="
-          cat $MANIFEST
-          # Adiciona usesCleartextTraffic="true" dentro de <application
-          if ! grep -q "usesCleartextTraffic" $MANIFEST; then
-            sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $MANIFEST
-            echo "=== PATCH APLICADO ==="
-          else
-            echo "=== Já tem patch ==="
-          fi
-          cat $MANIFEST
-          # Verifica INTERNET permission
-          if ! grep -q "android.permission.INTERNET" $MANIFEST; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' $MANIFEST
+          echo "=== Antes ==="
+          cat $MANIFEST || echo "no manifest"
+          if [ -f "$MANIFEST" ]; then
+            if ! grep -q "usesCleartextTraffic" $MANIFEST; then
+              sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $MANIFEST
+              echo "PATCH aplicado"
+            fi
+            # Garante INTERNET permission
+            if ! grep -q "android.permission.INTERNET" $MANIFEST; then
+              sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' $MANIFEST
+            fi
+            echo "=== Depois ==="
+            cat $MANIFEST
           fi
 
       - name: Build APK
-        run: flutter build apk --release --verbose
+        run: flutter build apk --release
 
       - name: Upload APK to Release
         uses: softprops/action-gh-release@v1
