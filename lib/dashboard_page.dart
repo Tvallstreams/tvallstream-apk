@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 193 - PLAYER PARA TUDO: LIVE + FILMES + SERIES
+// dashboard_page.dart - BUILD 203 - PLAYER IGUAL AO OUTRO APP - ExoPlayer completo
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,14 +14,13 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DState extends State<DashboardPage> {
-  String tab='live'; List allItems=[]; List categories=[]; String selCat='all'; bool loading=true; String debugMsg='';
+  String tab='live'; List allItems=[]; List categories=[]; String selCat='all'; bool loading=true;
   int focusArea=2; int tabIndex=0; int catIndex=0; int gridIndex=0;
   final FocusNode screenFocus=FocusNode(); final ScrollController scrollCtrl=ScrollController();
 
-  Map<String,String> get apiHeaders => {'User-Agent':'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36','Accept':'application/json'};
+  Map<String,String> get apiHeaders => {'User-Agent':'Mozilla/5.0','Accept':'application/json'};
   String get dnsPanel{ var d=widget.dnsUrl.trim(); if(d.endsWith('/')) d=d.substring(0,d.length-1); if(!d.startsWith('http')) d='http://$d'; return d; }
-  String get dnsVideo => dnsPanel;
-  String get dnsApi => dnsPanel;
+  String get dnsVideo => dnsPanel; String get dnsApi => dnsPanel;
   List<String> get tabNames=> ['live','vod','series'];
 
   @override void initState(){ super.initState(); _loadTab('live'); WidgetsBinding.instance.addPostFrameCallback((_)=> screenFocus.requestFocus()); }
@@ -31,19 +30,19 @@ class _DState extends State<DashboardPage> {
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!scrollCtrl.hasClients) return;
       const cols=6; final row = gridIndex ~/ cols; const double itemHeight = 440;
-      final double offset = row * itemHeight; final double viewH = scrollCtrl.position.viewportDimension; final double current = scrollCtrl.offset; final double maxScroll = scrollCtrl.position.maxScrollExtent;
+      final double offset = row * itemHeight; final double viewH = scrollCtrl.position.viewportDimension; final double current = scrollCtrl.offset;
       double target = current;
       if(offset < current) target = offset;
       else if(offset + itemHeight > current + viewH) target = offset + itemHeight - viewH + 20;
       else return;
-      if(target < 0) target = 0; if(target > maxScroll) target = maxScroll;
+      if(target<0) target=0; if(target>scrollCtrl.position.maxScrollExtent) target=scrollCtrl.position.maxScrollExtent;
       scrollCtrl.animateTo(target, duration: const Duration(milliseconds:250), curve: Curves.easeOut);
     });
   }
 
   Future<void> _loadTab(String t) async{
     final newIdx = tabNames.indexOf(t);
-    setState((){ tab=t; tabIndex=newIdx; loading=true; selCat='all'; catIndex=0; gridIndex=0; focusArea=2; debugMsg='A carregar $t...'; });
+    setState((){ tab=t; tabIndex=newIdx; loading=true; selCat='all'; catIndex=0; gridIndex=0; focusArea=2; });
     try{
       String action='get_live_streams'; String catAction='get_live_categories';
       if(t=='vod'){ action='get_vod_streams'; catAction='get_vod_categories'; } else if(t=='series'){ action='get_series'; catAction='get_series_categories'; }
@@ -52,17 +51,16 @@ class _DState extends State<DashboardPage> {
       var catRes = await http.get(Uri.parse(catUrl), headers: apiHeaders).timeout(const Duration(seconds:20));
       var itemRes = await http.get(Uri.parse(apiUrl), headers: apiHeaders).timeout(const Duration(seconds:30));
       if(!mounted) return;
-      if(itemRes.statusCode!=200){ setState((){ loading=false; allItems=[]; debugMsg='ERRO ${itemRes.statusCode}'; }); return; }
+      if(itemRes.statusCode!=200){ setState((){ loading=false; allItems=[]; }); return; }
       List cats=[]; List items=[];
-      try{ cats=jsonDecode(catRes.body) is List? jsonDecode(catRes.body):[]; }catch(_){ cats=[]; }
+      try{ cats=jsonDecode(catRes.body) is List? jsonDecode(catRes.body):[]; }catch(_){}
       try{ final d=jsonDecode(itemRes.body); if(d is List) items=d; }catch(_){}
-      setState((){ categories=cats; allItems=items; loading=false; debugMsg = items.isEmpty? 'Sem conteudo' : '${items.length} itens'; if(scrollCtrl.hasClients) scrollCtrl.jumpTo(0); });
-    }catch(e){ if(mounted) setState((){ loading=false; debugMsg='ERRO: $e'; }); }
+      setState((){ categories=cats; allItems=items; loading=false; if(scrollCtrl.hasClients) scrollCtrl.jumpTo(0); });
+    }catch(e){ if(mounted) setState(()=> loading=false); }
   }
 
   List get filtered{ if(selCat=='all') return allItems; return allItems.where((e)=> (e['category_id']??'').toString()==selCat).toList(); }
   List get catList=> ['all', ...categories.map((c)=> c['category_id'].toString())];
-
   String _urlLive(dynamic it){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${widget.username}/${widget.password}/$id.m3u8'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${widget.username}/${widget.password}/$id.$ext'; }
 
@@ -122,7 +120,7 @@ class _DState extends State<DashboardPage> {
     final items=filtered;
     if(gridIndex>=items.length&&items.isNotEmpty) gridIndex=0;
     return PopScope(canPop: false, onPopInvoked: (didPop){ if(!didPop) _goBack(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 193 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
+      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 203 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
       Container(color: focusArea==0? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(6), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), const Text('▲ CIMA=ABAS', style: TextStyle(color: Colors.yellow, fontSize:11, fontWeight: FontWeight.bold))])),
       Container(color: focusArea==1? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
       Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ const Text('Sem conteudo', style: TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
@@ -173,7 +171,7 @@ class _SState extends State<SeriesPage>{
     final ext = (ep['container_extension'] ?? 'mkv').toString(); final epId = ep['id'];
     final url = '${widget.dns}/series/${widget.username}/${widget.password}/$epId.$ext';
     final urlMp4 = '${widget.dns}/series/${widget.username}/${widget.password}/$epId.mp4';
-    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']} ${ep['title'] ?? ''}', url: url, urlAlt: urlMp4, type: 'series')));
+    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, urlAlt: urlMp4, type: 'series')));
   }
   @override Widget build(BuildContext context){
     return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
@@ -196,10 +194,10 @@ class _SState extends State<SeriesPage>{
   }
 }
 
-// PLAYER BUILD 193 - PARA TUDO: LIVE + FILMES + SERIES + ABRIR NO SISTEMA
+// PLAYER BUILD 203 - PLAYER IGUAL AO OUTRO APP - COM PROGRESSO + PAUSE + VOLTAR
 class PlayerPage extends StatefulWidget{ final String title; final String url; final String? urlAlt; final String type; const PlayerPage({super.key, required this.title, required this.url, this.urlAlt, this.type='live'}); @override State<PlayerPage> createState()=> _PState(); }
 class _PState extends State<PlayerPage>{
-  VideoPlayerController? ctrl; String? err; bool ready=false; int attempt=0; String currentUrl='';
+  VideoPlayerController? ctrl; String? err; bool ready=false; int attempt=0; String currentUrl=''; bool showControls=true;
 
   @override void initState(){ super.initState(); currentUrl = widget.url; _init(currentUrl); }
 
@@ -215,14 +213,14 @@ class _PState extends State<PlayerPage>{
           'Referer': 'http://tvallstream.org/',
           'Origin': 'http://tvallstream.org',
           'Accept': '*/*',
-          'Connection': 'keep-alive',
         },
         formatHint: _hint(u),
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true, allowBackgroundPlayback: false),
       );
       await c.initialize().timeout(const Duration(seconds:30));
       await c.play();
-      if(mounted) setState((){ ctrl=c; ready=true; err=null; });
+      c.addListener((){ if(mounted) setState((){}); });
+      if(mounted) setState((){ ctrl=c; ready=true; });
     }catch(e){
       if(attempt==0 && widget.urlAlt!=null && widget.urlAlt!=u){ attempt=1; _init(widget.urlAlt!); return; }
       if(attempt<=1 && u.startsWith('http://')){ attempt=2; _init(u.replaceFirst('http://','https://')); return; }
@@ -234,28 +232,54 @@ class _PState extends State<PlayerPage>{
   Future<void> _openExternal() async{
     try{
       final uri = Uri.parse(currentUrl);
-      // Abre com player do sistema, sem mencionar VLC
       if(await canLaunchUrl(uri)){
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
     }catch(e){ setState(()=> err='Externo: $e'); }
   }
 
+  String _format(Duration d){ String two(int n)=> n.toString().padLeft(2,'0'); return '${two(d.inMinutes)}:${two(d.inSeconds%60)}'; }
+
   @override void dispose(){ ctrl?.dispose(); super.dispose(); }
+
   @override Widget build(BuildContext context){
-    return PopScope(canPop: true, child: Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
-      body: Center(child: err!=null? SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-        const Icon(Icons.live_tv, color: Color(0xFFFFD700), size:48), const SizedBox(height:12), Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:16), textAlign: TextAlign.center), const SizedBox(height:12),
-        Text('Tipo: ${widget.type} | Erro: $err', style: const TextStyle(color: Colors.redAccent, fontSize:10), textAlign: TextAlign.center), const SizedBox(height:6),
-        SelectableText('URL: $currentUrl', style: const TextStyle(color: Colors.yellow, fontSize:9), textAlign: TextAlign.center), const SizedBox(height:20),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ setState(()=> attempt=0); _init(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:16)))),
-        const SizedBox(height:10),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openExternal, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('ABRIR COM PLAYER DO SISTEMA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-        const SizedBox(height:10), SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800], padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('VOLTAR PARA A LISTA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-      ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:12), Text('A ligar stream...', style: TextStyle(color: Colors.white))]) : Column(children:[
-        Expanded(child: Center(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!)))),
-        Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Row(children:[ ElevatedButton(onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); }, child: Text(ctrl!.value.isPlaying?'PAUSE':'PLAY')), const Spacer(), ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)))])),
-      ])),
-    ));
+    return PopScope(canPop: true, child: Scaffold(backgroundColor: Colors.black, body: Center(child: err!=null? SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
+      const Icon(Icons.live_tv, color: Color(0xFFFFD700), size:48), const SizedBox(height:12), Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:16), textAlign: TextAlign.center), const SizedBox(height:12),
+      Text('Tipo: ${widget.type} | Erro: $err', style: const TextStyle(color: Colors.redAccent, fontSize:10), textAlign: TextAlign.center), const SizedBox(height:6),
+      SelectableText('URL: $currentUrl', style: const TextStyle(color: Colors.yellow, fontSize:9), textAlign: TextAlign.center), const SizedBox(height:20),
+      SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ setState(()=> attempt=0); _init(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:16)))),
+      const SizedBox(height:10),
+      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openExternal, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('ABRIR COM PLAYER DO SISTEMA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
+      const SizedBox(height:10), SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800], padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('VOLTAR PARA A LISTA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
+    ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:12), Text('A ligar stream...', style: TextStyle(color: Colors.white))]) : GestureDetector(onTap:(){ setState(()=> showControls=!showControls); }, child: Stack(children:[
+      Center(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))),
+      if(showControls) Positioned.fill(child: Container(color: Colors.black54, child: Column(children:[
+        // Top bar igual ao outro app
+        Container(color: Colors.black87, padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context)), Expanded(child: Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14), overflow: TextOverflow.ellipsis)), Text(widget.type.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD700), fontSize:10))])),
+        const Spacer(),
+        // Center play/pause igual ao outro app
+        Row(mainAxisAlignment: MainAxisAlignment.center, children:[
+          IconButton(icon: const Icon(Icons.replay_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position - const Duration(seconds:10); ctrl!.seekTo(pos<Duration.zero? Duration.zero: pos); }),
+          const SizedBox(width:20),
+          Container(decoration: const BoxDecoration(color: Color(0xFFFFD700), shape: BoxShape.circle), child: IconButton(icon: Icon(ctrl!.value.isPlaying? Icons.pause: Icons.play_arrow, color: Colors.black, size:36), onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); })),
+          const SizedBox(width:20),
+          IconButton(icon: const Icon(Icons.forward_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position + const Duration(seconds:10); ctrl!.seekTo(pos); }),
+        ]),
+        const Spacer(),
+        // Bottom bar com progresso igual ao outro app
+        Container(color: Colors.black87, padding: const EdgeInsets.all(12), child: Column(children:[
+          VideoProgressIndicator(ctrl!, allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFFFFD700), bufferedColor: Colors.grey, backgroundColor: Colors.white24)),
+          const SizedBox(height:8),
+          Row(children:[
+            Text(_format(ctrl!.value.position), style: const TextStyle(color: Colors.white, fontSize:12)),
+            const Spacer(),
+            Text(ctrl!.value.duration==Duration.zero? 'LIVE': _format(ctrl!.value.duration), style: const TextStyle(color: Colors.white, fontSize:12)),
+            const Spacer(),
+            ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
+          ]),
+        ])),
+      ]))),
+    ])),
+    )));
   }
 }
