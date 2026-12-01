@@ -1,4 +1,5 @@
 name: Build APK
+
 on:
   push:
     branches: [ main ]
@@ -8,53 +9,30 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
-          
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.5'
           channel: 'stable'
-          
-      - name: Fix pubspec - force simple dependencies that always build
-        run: |
-          cat > pubspec.yaml << 'YAML'
-          name: tvallstream
-          description: TvAllStream
-          publish_to: 'none'
-          version: 1.0.0+217
-          environment:
-            sdk: '>=3.0.0 <4.0.0'
-          dependencies:
-            flutter:
-              sdk: flutter
-            http: ^1.2.0
-            shared_preferences: ^2.2.2
-            video_player: ^2.9.5
-            url_launcher: ^6.3.0
-          dev_dependencies:
-            flutter_test:
-              sdk: flutter
-          flutter:
-            uses-material-design: true
-          YAML
-          cat pubspec.yaml
-          
+
       - name: Restore Android folder if missing
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --project-name tvallstream .
           fi
-          
-      - name: Fix AndroidManifest to use ic_launcher
+
+      - name: Fix AndroidManifest
         run: |
           cat > android/app/src/main/AndroidManifest.xml << 'MANIFEST'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -86,16 +64,15 @@ jobs:
               </application>
           </manifest>
           MANIFEST
-          
+
       - name: Flutter Pub Get
         run: flutter pub get
-          
+
       - name: Build APK Release
         run: flutter build apk --release --no-tree-shake-icons
-        
-      - name: Force overwrite Release v1.0.0 - makes 5051013 work again
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload v1.0.0 build/app/outputs/flutter-apk/app-release.apk --clobber || gh release create v1.0.0 build/app/outputs/flutter-apk/app-release.apk --title "v1.0.0" --notes "BUILD 217 - player interno m3u8 - fix 5051013"
-          gh release view v1.0.0
+
+      - name: Upload APK Test
+        uses: actions/upload-artifact@v4
+        with:
+          name: TvAllStream-TEST
+          path: build/app/outputs/flutter-apk/app-release.apk
