@@ -1,19 +1,63 @@
-// main.dart - BUILD 218 - APP COMPLETO - NAO E MINIMAL
+
+// main.dart - BUILD 226
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'welcome_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const TvAllStreamApp());
+
+  const supabaseUrl =
+      'https://eiswyyxmpfeefpdlqjrh.supabase.co';
+
+  const supabaseKey = String.fromEnvironment(
+    'SUPABASE_PUBLISHABLE_KEY',
+  );
+
+  try {
+    if (supabaseKey.isEmpty) {
+      throw StateError('Configuracao em falta');
+    }
+
+    await Supabase.initialize(
+      url: supabaseUrl,
+      anonKey: supabaseKey,
+    );
+
+    runApp(const TvAllStreamApp());
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: Color(0xFF0A0A0A),
+          body: Center(
+            child: Text(
+              'Erro ao inicializar a TVallstream.',
+              style: TextStyle(
+                color: Colors.redAccent,
+                fontSize: 18,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class TvAllStreamApp extends StatelessWidget {
   const TvAllStreamApp({super.key});
-  @override Widget build(BuildContext context) {
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp(
       title: 'TvAllStream',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: const Color(0xFF0A0A0A)),
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor:
+            const Color(0xFF0A0A0A),
+      ),
       home: const WelcomePage(),
     );
   }
