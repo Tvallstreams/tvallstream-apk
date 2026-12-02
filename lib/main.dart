@@ -10,7 +10,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   const supabaseUrl =
-      'https://eiswyyxmpfeefpdlqjrh.supabase.co';
+          'https://ihzzgtkavmkrvgsxshhy.supabase.co';
 
   const supabaseKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',
