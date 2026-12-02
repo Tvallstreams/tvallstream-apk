@@ -1,15 +1,16 @@
-// dashboard_page.dart - BUILD 203 - PLAYER IGUAL AO OUTRO APP - ExoPlayer completo
+// dashboard_page.dart - BUILD 226
 import 'dart:convert';
+import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:video_player/video_player.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'player_page.dart';
 import 'welcome_page.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
-  const DashboardPage({super.key, required this.mac, this.dnsUrl='http://tvallstream.net', this.username='appteste', this.password='ea2eac0aee', this.expireDate='2026-12-01'});
+  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate});
   @override State<DashboardPage> createState()=> _DState();
 }
 
@@ -19,12 +20,49 @@ class _DState extends State<DashboardPage> {
   final FocusNode screenFocus=FocusNode(); final ScrollController scrollCtrl=ScrollController();
 
   Map<String,String> get apiHeaders => {'User-Agent':'Mozilla/5.0','Accept':'application/json'};
-  String get dnsPanel{ var d=widget.dnsUrl.trim(); if(d.endsWith('/')) d=d.substring(0,d.length-1); if(!d.startsWith('http')) d='http://$d'; return d; }
+  String get dnsPanel{ var d=widget.dnsUrl.trim(); if(d.endsWith('/')) d=d.substring(0,d.length-1); if(!d.startsWith('http')) d='https://$d'; return d; }
   String get dnsVideo => dnsPanel; String get dnsApi => dnsPanel;
   List<String> get tabNames=> ['live','vod','series'];
 
-  @override void initState(){ super.initState(); _loadTab('live'); WidgetsBinding.instance.addPostFrameCallback((_)=> screenFocus.requestFocus()); }
-  @override void dispose(){ screenFocus.dispose(); scrollCtrl.dispose(); super.dispose(); }
+  Timer? _licenseTimer;
+  bool _checking = false;
+  bool _leaving = false;
+  bool _authorized = false;
+
+  @override void initState(){
+    super.initState();
+    _start();
+    _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
+    WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) screenFocus.requestFocus(); });
+  }
+  Future<void> _start() async {
+    await _checkLicense();
+    if(mounted && _authorized && !_leaving) await _loadTab('live');
+  }
+  Future<void> _checkLicense() async {
+    if(_checking || _leaving || !mounted) return;
+    _checking = true;
+    try {
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      if(uid == null) { _goBack(); return; }
+      final row = await client.from('mac_users')
+          .select('mac_address,dns_url,username,password,expire_date')
+          .eq('auth_user_id', uid).maybeSingle()
+          .timeout(const Duration(seconds: 15));
+      if(!mounted || _leaving) return;
+      if(row == null || row['mac_address'] != widget.mac ||
+          row['dns_url'] != widget.dnsUrl || row['username'] != widget.username ||
+          row['password'] != widget.password || row['expire_date'] != widget.expireDate) {
+        _goBack();
+        return;
+      }
+      _authorized = true;
+    } catch (_) {
+      if(mounted) _goBack();
+    } finally { _checking = false; }
+  }
+  @override void dispose(){ _licenseTimer?.cancel(); screenFocus.dispose(); scrollCtrl.dispose(); super.dispose(); }
 
   void _ensureVisible(){
     WidgetsBinding.instance.addPostFrameCallback((_){
@@ -41,13 +79,14 @@ class _DState extends State<DashboardPage> {
   }
 
   Future<void> _loadTab(String t) async{
+    if(!_authorized || _leaving || !mounted) return;
     final newIdx = tabNames.indexOf(t);
     setState((){ tab=t; tabIndex=newIdx; loading=true; selCat='all'; catIndex=0; gridIndex=0; focusArea=2; });
     try{
       String action='get_live_streams'; String catAction='get_live_categories';
       if(t=='vod'){ action='get_vod_streams'; catAction='get_vod_categories'; } else if(t=='series'){ action='get_series'; catAction='get_series_categories'; }
-      String apiUrl = '$dnsApi/player_api.php?username=${widget.username}&password=${widget.password}&action=$action';
-      String catUrl = '$dnsApi/player_api.php?username=${widget.username}&password=${widget.password}&action=$catAction';
+      String apiUrl = '$dnsApi/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=$action';
+      String catUrl = '$dnsApi/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=$catAction';
       var catRes = await http.get(Uri.parse(catUrl), headers: apiHeaders).timeout(const Duration(seconds:20));
       var itemRes = await http.get(Uri.parse(apiUrl), headers: apiHeaders).timeout(const Duration(seconds:30));
       if(!mounted) return;
@@ -61,10 +100,11 @@ class _DState extends State<DashboardPage> {
 
   List get filtered{ if(selCat=='all') return allItems; return allItems.where((e)=> (e['category_id']??'').toString()==selCat).toList(); }
   List get catList=> ['all', ...categories.map((c)=> c['category_id'].toString())];
-  String _urlLive(dynamic it){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${widget.username}/${widget.password}/$id.m3u8'; }
-  String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${widget.username}/${widget.password}/$id.$ext'; }
+  String _urlLive(dynamic it){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.m3u8'; }
+  String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
   void _open(dynamic it){
+    if(!_authorized || _leaving) return;
     if(tab=='series'){
       Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
     } else if(tab=='vod'){
@@ -73,7 +113,13 @@ class _DState extends State<DashboardPage> {
       Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), type: 'live')));
     }
   }
-  void _goBack(){ Navigator.pushReplacement(context, MaterialPageRoute(builder:(_)=> const WelcomePage())); }
+  void _goBack(){
+    if(!mounted || _leaving) return;
+    _leaving = true;
+    _authorized = false;
+    _licenseTimer?.cancel();
+    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
+  }
 
   KeyEventResult _onKey(FocusNode n, KeyEvent e){
     if(e is! KeyDownEvent) return KeyEventResult.ignored;
@@ -120,7 +166,7 @@ class _DState extends State<DashboardPage> {
     final items=filtered;
     if(gridIndex>=items.length&&items.isNotEmpty) gridIndex=0;
     return PopScope(canPop: false, onPopInvoked: (didPop){ if(!didPop) _goBack(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 203 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
+      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 226 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
       Container(color: focusArea==0? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(6), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), const Text('▲ CIMA=ABAS', style: TextStyle(color: Colors.yellow, fontSize:11, fontWeight: FontWeight.bold))])),
       Container(color: focusArea==1? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
       Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ const Text('Sem conteudo', style: TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
@@ -149,14 +195,14 @@ class _SState extends State<SeriesPage>{
   @override void dispose(){ focusNode.dispose(); scrollCtrl.dispose(); super.dispose(); }
   Future<void> _load() async{
     try{
-      final url = '${widget.dns}/player_api.php?username=${widget.username}&password=${widget.password}&action=get_series_info&series_id=${widget.seriesId}';
+      final url = '${widget.dns}/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=get_series_info&series_id=${widget.seriesId}';
       final res = await http.get(Uri.parse(url), headers: {'User-Agent':'Mozilla/5.0'}).timeout(const Duration(seconds:20));
       if(res.statusCode!=200) throw Exception('Status ${res.statusCode}');
       final data = jsonDecode(res.body); final eps = data['episodes'] as Map<String,dynamic>? ?? {};
       List all=[]; eps.forEach((season, list){ for(final ep in (list as List)){ all.add({...ep, 'season': season}); } });
       all.sort((a,b){ final sa = int.tryParse(a['season'].toString()) ?? 0; final sb = int.tryParse(b['season'].toString()) ?? 0; if(sa!=sb) return sa.compareTo(sb); final ea = int.tryParse(a['episode_num'].toString()) ?? 0; final eb = int.tryParse(b['episode_num'].toString()) ?? 0; return ea.compareTo(eb); });
       if(mounted) setState((){ episodes=all; loading=false; });
-    }catch(e){ if(mounted) setState((){ err=e.toString(); loading=false; }); }
+    }catch(e){ if(mounted) setState((){ err='Nao foi possivel carregar os episodios.'; loading=false; }); }
   }
   void _ensureVisible(){ WidgetsBinding.instance.addPostFrameCallback((_){ if(!scrollCtrl.hasClients) return; const double itemH = 72; final double offset = focusIdx * itemH; final double viewH = scrollCtrl.position.viewportDimension; final double cur = scrollCtrl.offset; if(offset < cur) scrollCtrl.animateTo(offset, duration: const Duration(milliseconds:200), curve: Curves.easeOut); else if(offset + itemH > cur + viewH) scrollCtrl.animateTo(offset + itemH - viewH, duration: const Duration(milliseconds:200), curve: Curves.easeOut); }); }
   KeyEventResult _onKey(FocusNode n, KeyEvent e){
@@ -169,9 +215,9 @@ class _SState extends State<SeriesPage>{
   }
   void _openEpisode(dynamic ep){
     final ext = (ep['container_extension'] ?? 'mkv').toString(); final epId = ep['id'];
-    final url = '${widget.dns}/series/${widget.username}/${widget.password}/$epId.$ext';
-    final urlMp4 = '${widget.dns}/series/${widget.username}/${widget.password}/$epId.mp4';
-    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, urlAlt: urlMp4, type: 'series')));
+    final url = '${widget.dns}/series/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$epId.$ext';
+    
+    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, type: 'series')));
   }
   @override Widget build(BuildContext context){
     return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
@@ -194,92 +240,3 @@ class _SState extends State<SeriesPage>{
   }
 }
 
-// PLAYER BUILD 203 - PLAYER IGUAL AO OUTRO APP - COM PROGRESSO + PAUSE + VOLTAR
-class PlayerPage extends StatefulWidget{ final String title; final String url; final String? urlAlt; final String type; const PlayerPage({super.key, required this.title, required this.url, this.urlAlt, this.type='live'}); @override State<PlayerPage> createState()=> _PState(); }
-class _PState extends State<PlayerPage>{
-  VideoPlayerController? ctrl; String? err; bool ready=false; int attempt=0; String currentUrl=''; bool showControls=true;
-
-  @override void initState(){ super.initState(); currentUrl = widget.url; _init(currentUrl); }
-
-  VideoFormat _hint(String u){ if(u.endsWith('.m3u8')) return VideoFormat.hls; return VideoFormat.other; }
-
-  Future<void> _init(String u) async{
-    setState((){ currentUrl = u; err=null; ready=false; });
-    try{
-      final c = VideoPlayerController.networkUrl(
-        Uri.parse(u),
-        httpHeaders: {
-          'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
-          'Referer': 'http://tvallstream.org/',
-          'Origin': 'http://tvallstream.org',
-          'Accept': '*/*',
-        },
-        formatHint: _hint(u),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true, allowBackgroundPlayback: false),
-      );
-      await c.initialize().timeout(const Duration(seconds:30));
-      await c.play();
-      c.addListener((){ if(mounted) setState((){}); });
-      if(mounted) setState((){ ctrl=c; ready=true; });
-    }catch(e){
-      if(attempt==0 && widget.urlAlt!=null && widget.urlAlt!=u){ attempt=1; _init(widget.urlAlt!); return; }
-      if(attempt<=1 && u.startsWith('http://')){ attempt=2; _init(u.replaceFirst('http://','https://')); return; }
-      if(attempt<=2 && u.startsWith('https://')){ attempt=3; _init(u.replaceFirst('https://','http://')); return; }
-      if(mounted) setState(()=> err=e.toString());
-    }
-  }
-
-  Future<void> _openExternal() async{
-    try{
-      final uri = Uri.parse(currentUrl);
-      if(await canLaunchUrl(uri)){
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    }catch(e){ setState(()=> err='Externo: $e'); }
-  }
-
-  String _format(Duration d){ String two(int n)=> n.toString().padLeft(2,'0'); return '${two(d.inMinutes)}:${two(d.inSeconds%60)}'; }
-
-  @override void dispose(){ ctrl?.dispose(); super.dispose(); }
-
-  @override Widget build(BuildContext context){
-    return PopScope(canPop: true, child: Scaffold(backgroundColor: Colors.black, body: Center(child: err!=null? SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-      const Icon(Icons.live_tv, color: Color(0xFFFFD700), size:48), const SizedBox(height:12), Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:16), textAlign: TextAlign.center), const SizedBox(height:12),
-      Text('Tipo: ${widget.type} | Erro: $err', style: const TextStyle(color: Colors.redAccent, fontSize:10), textAlign: TextAlign.center), const SizedBox(height:6),
-      SelectableText('URL: $currentUrl', style: const TextStyle(color: Colors.yellow, fontSize:9), textAlign: TextAlign.center), const SizedBox(height:20),
-      SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ setState(()=> attempt=0); _init(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:16)))),
-      const SizedBox(height:10),
-      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openExternal, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('ABRIR COM PLAYER DO SISTEMA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-      const SizedBox(height:10), SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800], padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('VOLTAR PARA A LISTA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-    ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:12), Text('A ligar stream...', style: TextStyle(color: Colors.white))]) : GestureDetector(onTap:(){ setState(()=> showControls=!showControls); }, child: Stack(children:[
-      Center(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))),
-      if(showControls) Positioned.fill(child: Container(color: Colors.black54, child: Column(children:[
-        // Top bar igual ao outro app
-        Container(color: Colors.black87, padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context)), Expanded(child: Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14), overflow: TextOverflow.ellipsis)), Text(widget.type.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD700), fontSize:10))])),
-        const Spacer(),
-        // Center play/pause igual ao outro app
-        Row(mainAxisAlignment: MainAxisAlignment.center, children:[
-          IconButton(icon: const Icon(Icons.replay_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position - const Duration(seconds:10); ctrl!.seekTo(pos<Duration.zero? Duration.zero: pos); }),
-          const SizedBox(width:20),
-          Container(decoration: const BoxDecoration(color: Color(0xFFFFD700), shape: BoxShape.circle), child: IconButton(icon: Icon(ctrl!.value.isPlaying? Icons.pause: Icons.play_arrow, color: Colors.black, size:36), onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); })),
-          const SizedBox(width:20),
-          IconButton(icon: const Icon(Icons.forward_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position + const Duration(seconds:10); ctrl!.seekTo(pos); }),
-        ]),
-        const Spacer(),
-        // Bottom bar com progresso igual ao outro app
-        Container(color: Colors.black87, padding: const EdgeInsets.all(12), child: Column(children:[
-          VideoProgressIndicator(ctrl!, allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFFFFD700), bufferedColor: Colors.grey, backgroundColor: Colors.white24)),
-          const SizedBox(height:8),
-          Row(children:[
-            Text(_format(ctrl!.value.position), style: const TextStyle(color: Colors.white, fontSize:12)),
-            const Spacer(),
-            Text(ctrl!.value.duration==Duration.zero? 'LIVE': _format(ctrl!.value.duration), style: const TextStyle(color: Colors.white, fontSize:12)),
-            const Spacer(),
-            ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-          ]),
-        ])),
-      ]))),
-    ])),
-    )));
-  }
-}
