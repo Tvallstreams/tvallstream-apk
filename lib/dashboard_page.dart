@@ -1,6 +1,7 @@
-// dashboard_page.dart - BUILD 226
+// dashboard_page.dart - BUILD 226 - diagnostico
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +25,8 @@ class _DState extends State<DashboardPage> {
   String get dnsVideo => dnsPanel; String get dnsApi => dnsPanel;
   List<String> get tabNames=> ['live','vod','series'];
 
+  String loadError = '';
+  int _loadGeneration = 0;
   Timer? _licenseTimer;
   bool _checking = false;
   bool _leaving = false;
@@ -78,24 +81,62 @@ class _DState extends State<DashboardPage> {
     });
   }
 
-  Future<void> _loadTab(String t) async{
-    if(!_authorized || _leaving || !mounted) return;
-    final newIdx = tabNames.indexOf(t);
-    setState((){ tab=t; tabIndex=newIdx; loading=true; selCat='all'; catIndex=0; gridIndex=0; focusArea=2; });
-    try{
-      String action='get_live_streams'; String catAction='get_live_categories';
-      if(t=='vod'){ action='get_vod_streams'; catAction='get_vod_categories'; } else if(t=='series'){ action='get_series'; catAction='get_series_categories'; }
-      String apiUrl = '$dnsApi/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=$action';
-      String catUrl = '$dnsApi/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=$catAction';
-      var catRes = await http.get(Uri.parse(catUrl), headers: apiHeaders).timeout(const Duration(seconds:20));
-      var itemRes = await http.get(Uri.parse(apiUrl), headers: apiHeaders).timeout(const Duration(seconds:30));
-      if(!mounted) return;
-      if(itemRes.statusCode!=200){ setState((){ loading=false; allItems=[]; }); return; }
-      List cats=[]; List items=[];
-      try{ cats=jsonDecode(catRes.body) is List? jsonDecode(catRes.body):[]; }catch(_){}
-      try{ final d=jsonDecode(itemRes.body); if(d is List) items=d; }catch(_){}
-      setState((){ categories=cats; allItems=items; loading=false; if(scrollCtrl.hasClients) scrollCtrl.jumpTo(0); });
-    }catch(e){ if(mounted) setState(()=> loading=false); }
+  Future<void> _loadTab(String t) async {
+    if (!_authorized || _leaving || !mounted) return;
+    final generation = ++_loadGeneration;
+    bool active() => mounted && !_leaving && generation == _loadGeneration;
+    String stage = 'categorias';
+    void fail(String message) {
+      if (!active()) return;
+      setState(() { loading = false; loadError = message; });
+    }
+    setState(() {
+      tab = t; tabIndex = tabNames.indexOf(t); loading = true;
+      selCat = 'all'; catIndex = 0; gridIndex = 0; focusArea = 2;
+      allItems = []; categories = []; loadError = '';
+    });
+    try {
+      String action = 'get_live_streams';
+      String catAction = 'get_live_categories';
+      if (t == 'vod') { action = 'get_vod_streams'; catAction = 'get_vod_categories'; }
+      else if (t == 'series') { action = 'get_series'; catAction = 'get_series_categories'; }
+      Uri endpoint(String action) => Uri.parse('$dnsApi/player_api.php').replace(queryParameters: {
+        'username': widget.username, 'password': widget.password, 'action': action,
+      });
+      final catRes = await http.get(endpoint(catAction), headers: apiHeaders).timeout(const Duration(seconds: 20));
+      if (!active()) return;
+      stage = 'conteudos';
+      final itemRes = await http.get(endpoint(action), headers: apiHeaders).timeout(const Duration(seconds: 30));
+      if (!active()) return;
+      if (itemRes.statusCode != 200) {
+        fail('Conteudos: HTTP ${itemRes.statusCode}'); return;
+      }
+      final decoded = jsonDecode(itemRes.body);
+      if (decoded is! List || decoded.any((e) => e is! Map)) {
+        fail('Conteudos: formato JSON inesperado'); return;
+      }
+      List cats = [];
+      String warning = '';
+      if (catRes.statusCode != 200) {
+        warning = 'Categorias: HTTP ${catRes.statusCode}';
+      } else {
+        try {
+          final d = jsonDecode(catRes.body);
+          if (d is List && d.every((e) => e is Map)) { cats = d; }
+          else { warning = 'Categorias: formato JSON inesperado'; }
+        } on FormatException { warning = 'Categorias: JSON invalido'; }
+      }
+      setState(() {
+        categories = cats; allItems = decoded; loading = false;
+        loadError = decoded.isEmpty ? 'API: lista de conteudos vazia${warning.isEmpty ? '' : ' | $warning'}' : warning;
+      });
+      if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
+    } on TimeoutException { fail('$stage: tempo de espera excedido'); }
+      on HandshakeException { fail('$stage: erro TLS/certificado'); }
+      on SocketException { fail('$stage: erro de rede/DNS'); }
+      on http.ClientException { fail('$stage: falha de comunicacao HTTP'); }
+      on FormatException { fail('$stage: resposta ou endereco invalido'); }
+      catch (_) { fail('$stage: erro inesperado'); }
   }
 
   List get filtered{ if(selCat=='all') return allItems; return allItems.where((e)=> (e['category_id']??'').toString()==selCat).toList(); }
@@ -157,6 +198,7 @@ class _DState extends State<DashboardPage> {
       if(focusArea==0) _loadTab(tabNames[tabIndex]);
       else if(focusArea==1){ setState((){ selCat=catList[catIndex]; gridIndex=0; focusArea=2; }); _ensureVisible(); }
       else if(items.isNotEmpty&&gridIndex<items.length) _open(items[gridIndex]);
+      else if(!loading && items.isEmpty) _loadTab(tab);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -169,7 +211,7 @@ class _DState extends State<DashboardPage> {
       Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 226 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
       Container(color: focusArea==0? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(6), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), const Text('▲ CIMA=ABAS', style: TextStyle(color: Colors.yellow, fontSize:11, fontWeight: FontWeight.bold))])),
       Container(color: focusArea==1? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
-      Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ const Text('Sem conteudo', style: TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
+      Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(loadError.isEmpty ? 'Sem conteudo' : loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
         final it=items[i]; final icon=(it['stream_icon']??it['cover']??'').toString(); final has=icon.isNotEmpty&&icon.startsWith('http')&&!icon.toLowerCase().contains('lux'); final focused=focusArea==2&&i==gridIndex;
         return InkWell(onTap:(){ setState((){ focusArea=2; gridIndex=i; }); _ensureVisible(); _open(it); }, child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?4:1)), child: Column(children:[
           Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: Container(color: Colors.black, child: has? Image.network(icon, fit: BoxFit.contain, width: double.infinity, errorBuilder:(_,__,___)=> _fb(it)): _fb(it)))),
