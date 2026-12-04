@@ -141,7 +141,7 @@ class _DState extends State<DashboardPage> {
 
   List get filtered{ if(selCat=='all') return allItems; return allItems.where((e)=> (e['category_id']??'').toString()==selCat).toList(); }
   List get catList=> ['all', ...categories.map((c)=> c['category_id'].toString())];
-  String _urlLive(dynamic it){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.m3u8'; }
+  String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
   void _open(dynamic it){
@@ -151,7 +151,7 @@ class _DState extends State<DashboardPage> {
     } else if(tab=='vod'){
       Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
     } else {
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), type: 'live')));
+      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
     }
   }
   void _goBack(){

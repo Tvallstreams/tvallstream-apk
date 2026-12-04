@@ -31,6 +31,19 @@ class _PState extends State<PlayerPage> {
   bool showControls = true;
   bool failed = false;
   int generation = 0;
+  String playbackError = '';
+
+  String _safeError(Object error) {
+    final message = error.toString().toLowerCase();
+    final status = RegExp(r'(?:response code|http status|status code)\s*[:=]?\s*([45][0-9]{2})').firstMatch(message);
+    if (status != null) return 'HTTP ${status.group(1)}';
+    if (message.contains('timeout') || message.contains('timed out')) return 'Tempo de espera excedido';
+    if (message.contains('ssl') || message.contains('certificate')) return 'Erro TLS/certificado';
+    if (message.contains('decoder') || message.contains('codec')) return 'Erro de descodificacao';
+    if (message.contains('unrecognizedinputformat') || message.contains('parser')) return 'Formato de video invalido ou nao suportado';
+    if (message.contains('connection') || message.contains('socket')) return 'Erro de ligacao';
+    return 'Erro do motor de video';
+  }
 
   static const gold = Color(0xFFFFD700);
 
@@ -49,6 +62,7 @@ class _PState extends State<PlayerPage> {
     setState(() {
       loading = true;
       failed = false;
+      playbackError = '';
     });
 
     await previous?.dispose();
@@ -62,6 +76,7 @@ class _PState extends State<PlayerPage> {
 
     final original = Uri.tryParse(widget.url);
 
+    final errors = <String>[];
     for (final address in candidates) {
       if (!mounted || attempt != generation) return;
 
@@ -122,7 +137,9 @@ class _PState extends State<PlayerPage> {
         });
 
         return;
-      } catch (_) {
+      } catch (error) {
+        final format = uri.path.endsWith('.m3u8') ? 'HLS' : uri.path.endsWith('.ts') ? 'MPEG-TS' : 'Video';
+        errors.add('$format: ${_safeError(error)}');
         await candidate?.dispose();
       }
     }
@@ -132,6 +149,7 @@ class _PState extends State<PlayerPage> {
     setState(() {
       loading = false;
       failed = true;
+      playbackError = errors.isEmpty ? 'Endereco invalido' : errors.join(' | ');
     });
   }
 
@@ -140,6 +158,7 @@ class _PState extends State<PlayerPage> {
 
     setState(() {
       if (ctrl?.value.hasError == true) {
+        playbackError = _safeError(ctrl?.value.errorDescription ?? '');
         failed = true;
         loading = false;
       }
@@ -321,9 +340,10 @@ class _PState extends State<PlayerPage> {
           ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'Nao foi possivel reproduzir este conteudo.',
-          style: TextStyle(
+        Text(
+          playbackError.isEmpty ? 'Nao foi possivel reproduzir este conteudo.' : playbackError,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
             color: Colors.redAccent,
           ),
         ),
