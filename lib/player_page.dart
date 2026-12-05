@@ -1,9 +1,10 @@
+// player_page.dart - BUILD 227 WINDOWS
 
-// player_page.dart - BUILD 226
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 class PlayerPage extends StatefulWidget {
   final String title;
@@ -24,28 +25,28 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PState extends State<PlayerPage> {
-  VideoPlayerController? ctrl;
+  static const gold = Color(0xFFFFD700);
+
   final FocusNode focusNode = FocusNode();
 
+  Player? player;
+  VideoController? controller;
+
+  final List<StreamSubscription<dynamic>> subscriptions = [];
+
   bool loading = true;
-  bool showControls = true;
   bool failed = false;
+  bool showControls = true;
+  bool playing = false;
+
   int generation = 0;
+
   String playbackError = '';
 
-  String _safeError(Object error) {
-    final message = error.toString().toLowerCase();
-    final status = RegExp(r'(?:response code|http status|status code)\s*[:=]?\s*([45][0-9]{2})').firstMatch(message);
-    if (status != null) return 'HTTP ${status.group(1)}';
-    if (message.contains('timeout') || message.contains('timed out')) return 'Tempo de espera excedido';
-    if (message.contains('ssl') || message.contains('certificate')) return 'Erro TLS/certificado';
-    if (message.contains('decoder') || message.contains('codec')) return 'Erro de descodificacao';
-    if (message.contains('unrecognizedinputformat') || message.contains('parser')) return 'Formato de video invalido ou nao suportado';
-    if (message.contains('connection') || message.contains('socket')) return 'Erro de ligacao';
-    return 'Erro do motor de video';
-  }
+  Duration position = Duration.zero;
+  Duration duration = Duration.zero;
 
-  static const gold = Color(0xFFFFD700);
+  bool get isLive => widget.type == 'live';
 
   @override
   void initState() {
@@ -53,19 +54,76 @@ class _PState extends State<PlayerPage> {
     _start();
   }
 
+  String _safeError(Object error) {
+    final message = error.toString().toLowerCase();
+
+    final status = RegExp(
+      r'(?:response code|http status|status code)\s*[:=]?\s*([45][0-9]{2})',
+    ).firstMatch(message);
+
+    if (status != null) {
+      return 'HTTP ${status.group(1)}';
+    }
+
+    if (message.contains('timeout') ||
+        message.contains('timed out')) {
+      return 'Tempo de espera excedido';
+    }
+
+    if (message.contains('ssl') ||
+        message.contains('certificate') ||
+        message.contains('tls')) {
+      return 'Erro TLS/certificado';
+    }
+
+    if (message.contains('decoder') ||
+        message.contains('codec')) {
+      return 'Erro de descodificacao';
+    }
+
+    if (message.contains('connection') ||
+        message.contains('socket')) {
+      return 'Erro de ligacao';
+    }
+
+    return 'Erro do motor de video';
+  }
+
+  Future<void> _releasePlayer() async {
+    final oldPlayer = player;
+    final oldSubscriptions =
+        List<StreamSubscription<dynamic>>.from(subscriptions);
+
+    subscriptions.clear();
+    player = null;
+    controller = null;
+
+    for (final subscription in oldSubscriptions) {
+      await subscription.cancel();
+    }
+
+    try {
+      await oldPlayer?.dispose();
+    } catch (_) {
+      // Nao apresentar dados privados.
+    }
+  }
+
   Future<void> _start() async {
     final attempt = ++generation;
 
-    final previous = ctrl;
-    ctrl = null;
+    if (!mounted) return;
 
     setState(() {
       loading = true;
       failed = false;
+      playing = false;
       playbackError = '';
+      position = Duration.zero;
+      duration = Duration.zero;
     });
 
-    await previous?.dispose();
+    await _releasePlayer();
 
     if (!mounted || attempt != generation) return;
 
@@ -75,8 +133,8 @@ class _PState extends State<PlayerPage> {
     };
 
     final original = Uri.tryParse(widget.url);
-
     final errors = <String>[];
+
     for (final address in candidates) {
       if (!mounted || attempt != generation) return;
 
@@ -93,43 +151,103 @@ class _PState extends State<PlayerPage> {
         continue;
       }
 
-      VideoPlayerController? candidate;
+      final ready = Completer<void>();
+      bool opening = true;
 
       try {
-        candidate = VideoPlayerController.networkUrl(
-          uri,
-          httpHeaders: const {
-            'User-Agent': 'TvAllStream/1.0',
-            'Accept': '*/*',
-          },
-          formatHint:
-              uri.path.toLowerCase().endsWith('.m3u8')
-                  ? VideoFormat.hls
-                  : null,
-          videoPlayerOptions: VideoPlayerOptions(
-            mixWithOthers: false,
-            allowBackgroundPlayback: false,
-          ),
+        final p = Player();
+        player = p;
+
+        final vc = VideoController(p);
+        controller = vc;
+
+        bool active() =>
+            mounted &&
+            attempt == generation &&
+            identical(player, p);
+
+        subscriptions.add(
+          p.stream.playing.listen((value) {
+            if (!active()) return;
+
+            setState(() {
+              playing = value;
+            });
+          }),
         );
 
-        await candidate.initialize().timeout(
+        subscriptions.add(
+          p.stream.position.listen((value) {
+            if (!active()) return;
+
+            if (value > Duration.zero &&
+                !ready.isCompleted) {
+              ready.complete();
+            }
+
+            setState(() {
+              position = value;
+            });
+          }),
+        );
+
+        subscriptions.add(
+          p.stream.duration.listen((value) {
+            if (!active()) return;
+
+            setState(() {
+              duration = value;
+            });
+          }),
+        );
+
+        subscriptions.add(
+          p.stream.error.listen((error) {
+            if (!active()) return;
+
+            if (opening) {
+              if (!ready.isCompleted) {
+                ready.completeError(
+                  StateError(_safeError(error)),
+                );
+              }
+            } else {
+              setState(() {
+                failed = true;
+                loading = false;
+                playbackError = _safeError(error);
+              });
+
+              unawaited(
+                p.stop().catchError((Object _) {}),
+              );
+            }
+          }),
+        );
+
+        await Future.wait<void>([
+          ready.future,
+          p.open(
+            Media(
+              uri.toString(),
+              httpHeaders: const {
+                'User-Agent': 'TvAllStream/1.0',
+                'Accept': '*/*',
+              },
+            ),
+            play: true,
+          ),
+        ], eagerError: true).timeout(
           const Duration(seconds: 25),
         );
 
-        if (!mounted || attempt != generation) {
-          await candidate.dispose();
-          return;
-        }
+        if (!active()) return;
 
-        await candidate.play();
+        opening = false;
 
-        if (!mounted || attempt != generation) {
-          await candidate.dispose();
-          return;
-        }
+        await p.setVolume(70);
 
-        ctrl = candidate;
-        candidate.addListener(_update);
+        if (!active()) return;
 
         setState(() {
           loading = false;
@@ -138,9 +256,23 @@ class _PState extends State<PlayerPage> {
 
         return;
       } catch (error) {
-        final format = uri.path.endsWith('.m3u8') ? 'HLS' : uri.path.endsWith('.ts') ? 'MPEG-TS' : 'Video';
+        opening = false;
+
+        if (!mounted || attempt != generation) {
+          return;
+        }
+
+        final path = uri.path.toLowerCase();
+
+        final format = path.endsWith('.m3u8')
+            ? 'HLS'
+            : path.endsWith('.ts')
+                ? 'MPEG-TS'
+                : 'Video';
+
         errors.add('$format: ${_safeError(error)}');
-        await candidate?.dispose();
+
+        await _releasePlayer();
       }
     }
 
@@ -149,60 +281,71 @@ class _PState extends State<PlayerPage> {
     setState(() {
       loading = false;
       failed = true;
-      playbackError = errors.isEmpty ? 'Endereco invalido' : errors.join(' | ');
-    });
-  }
 
-  void _update() {
-    if (!mounted) return;
-
-    setState(() {
-      if (ctrl?.value.hasError == true) {
-        playbackError = _safeError(ctrl?.value.errorDescription ?? '');
-        failed = true;
-        loading = false;
-      }
+      playbackError = errors.isEmpty
+          ? 'Endereco invalido'
+          : errors.join(' | ');
     });
   }
 
   Future<void> _togglePlay() async {
-    final c = ctrl;
+    final p = player;
 
-    if (c == null || !c.value.isInitialized) return;
+    if (p == null || loading || failed) return;
 
     try {
-      if (c.value.isPlaying) {
-        await c.pause();
+      if (playing) {
+        await p.pause();
       } else {
-        await c.play();
+        await p.play();
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => failed = true);
-      }
+      if (!mounted || !identical(player, p)) return;
+
+      setState(() {
+        failed = true;
+        playbackError = 'Erro de reproducao';
+      });
     }
   }
 
   Future<void> _seek(int seconds) async {
-    final c = ctrl;
+    final p = player;
 
-    if (c == null ||
-        !c.value.isInitialized ||
-        widget.type == 'live') {
+    if (p == null ||
+        isLive ||
+        loading ||
+        failed ||
+        duration <= Duration.zero) {
       return;
     }
 
     final target = (
-      c.value.position.inMilliseconds +
-      seconds * 1000
+      position.inMilliseconds + seconds * 1000
     ).clamp(
       0,
-      c.value.duration.inMilliseconds,
+      duration.inMilliseconds,
     ).toInt();
 
     try {
-      await c.seekTo(
+      await p.seek(
         Duration(milliseconds: target),
+      );
+    } catch (_) {
+      // Nao apresentar URLs ou credenciais.
+    }
+  }
+
+  Future<void> _seekTo(double value) async {
+    final p = player;
+
+    if (p == null || isLive || loading || failed) {
+      return;
+    }
+
+    try {
+      await p.seek(
+        Duration(milliseconds: value.toInt()),
       );
     } catch (_) {
       // Nao apresentar URLs ou credenciais.
@@ -228,6 +371,7 @@ class _PState extends State<PlayerPage> {
     if (key == LogicalKeyboardKey.select ||
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.gameButtonA) {
       if (failed && !loading) {
         _start();
@@ -260,17 +404,15 @@ class _PState extends State<PlayerPage> {
     return KeyEventResult.ignored;
   }
 
-  String _format(Duration duration) {
+  String _format(Duration value) {
     String two(int n) =>
         n.toString().padLeft(2, '0');
 
-    final hours = duration.inHours;
-    final minutes = two(
-      duration.inMinutes.remainder(60),
-    );
-    final seconds = two(
-      duration.inSeconds.remainder(60),
-    );
+    final hours = value.inHours;
+    final minutes =
+        two(value.inMinutes.remainder(60));
+    final seconds =
+        two(value.inSeconds.remainder(60));
 
     return hours > 0
         ? '$hours:$minutes:$seconds'
@@ -281,14 +423,13 @@ class _PState extends State<PlayerPage> {
   void dispose() {
     generation++;
     focusNode.dispose();
-    ctrl?.removeListener(_update);
-    ctrl?.dispose();
+    unawaited(_releasePlayer());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = ctrl;
+    final vc = controller;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -296,198 +437,275 @@ class _PState extends State<PlayerPage> {
         focusNode: focusNode,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: Center(
-          child: loading
-              ? const Column(
-                  mainAxisAlignment:
-                      MainAxisAlignment.center,
-                  children: [
-                    CircularProgressIndicator(
-                      color: gold,
-                    ),
-                    SizedBox(height: 16),
-                    Text(
-                      'A ligar...',
-                      style: TextStyle(
-                        color: Colors.white,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (vc != null && !failed)
+              Video(
+                controller: vc,
+                controls: NoVideoControls,
+                fit: BoxFit.contain,
+              ),
+
+            if (loading)
+              Container(
+                color: Colors.black87,
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
+                    children: [
+                      const CircularProgressIndicator(
+                        color: gold,
                       ),
-                    ),
-                  ],
-                )
-              : failed || c == null
-                  ? _errorScreen()
-                  : _videoScreen(c),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'A ligar...',
+                        style: TextStyle(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.pop(context),
+                        child: const Text(
+                          'VOLTAR',
+                          style: TextStyle(color: gold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (failed || vc == null)
+              _errorScreen()
+            else
+              _videoControls(),
+          ],
         ),
       ),
     );
   }
 
   Widget _errorScreen() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const Icon(
-          Icons.live_tv,
-          color: gold,
-          size: 56,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          widget.title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 20,
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.live_tv,
+            color: gold,
+            size: 56,
           ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          playbackError.isEmpty ? 'Nao foi possivel reproduzir este conteudo.' : playbackError,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.redAccent,
+          const SizedBox(height: 16),
+          Text(
+            widget.title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+            ),
           ),
-        ),
-        const SizedBox(height: 20),
-        ElevatedButton(
-          onPressed: _start,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: gold,
-            foregroundColor: Colors.black,
+          const SizedBox(height: 16),
+          Text(
+            playbackError.isEmpty
+                ? 'Nao foi possivel reproduzir este conteudo.'
+                : playbackError,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.redAccent,
+            ),
           ),
-          child: const Text('TENTAR DE NOVO'),
-        ),
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text(
-            'VOLTAR',
-            style: TextStyle(color: Colors.white),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _start,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: gold,
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('TENTAR DE NOVO'),
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(
+              'VOLTAR',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _videoScreen(VideoPlayerController c) {
-    return GestureDetector(
-      onTap: () => setState(() {
-        showControls = !showControls;
-      }),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: c.value.aspectRatio > 0
-                  ? c.value.aspectRatio
-                  : 16 / 9,
-              child: VideoPlayer(c),
+  Widget _videoControls() {
+    final max = duration.inMilliseconds > 0
+        ? duration.inMilliseconds.toDouble()
+        : 1.0;
+
+    final current = position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, max)
+        .toDouble();
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () {
+            setState(() {
+              showControls = !showControls;
+            });
+          },
+        ),
+
+        if (showControls)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: Colors.black87,
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    widget.type.toUpperCase(),
+                    style: const TextStyle(
+                      color: gold,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          if (showControls)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                color: Colors.black87,
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        overflow: TextOverflow.ellipsis,
+
+        if (showControls)
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: Colors.black87,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isLive)
+                    Slider(
+                      value: current,
+                      min: 0,
+                      max: max,
+                      activeColor: gold,
+                      inactiveColor: Colors.white24,
+                      onChanged: duration > Duration.zero
+                          ? _seekTo
+                          : null,
+                    ),
+
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Play / Pause',
+                        onPressed: _togglePlay,
+                        icon: Icon(
+                          playing
+                              ? Icons.pause
+                              : Icons.play_arrow,
+                          color: gold,
+                          size: 32,
+                        ),
+                      ),
+
+                      if (!isLive)
+                        IconButton(
+                          tooltip: 'Recuar 10 segundos',
+                          onPressed: () => _seek(-10),
+                          icon: const Icon(
+                            Icons.replay_10,
+                            color: gold,
+                          ),
+                        ),
+
+                      if (!isLive)
+                        IconButton(
+                          tooltip: 'Avancar 10 segundos',
+                          onPressed: () => _seek(10),
+                          icon: const Icon(
+                            Icons.forward_10,
+                            color: gold,
+                          ),
+                        ),
+
+                      Text(
+                        _format(position),
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 18,
                         ),
                       ),
-                    ),
-                    Text(
-                      widget.type.toUpperCase(),
-                      style: const TextStyle(
-                        color: gold,
+
+                      const Spacer(),
+
+                      Text(
+                        isLive
+                            ? 'LIVE'
+                            : _format(duration),
+                        style: const TextStyle(
+                          color: gold,
+                        ),
                       ),
+
+                      const Spacer(),
+
+                      IconButton(
+                        tooltip: 'Recarregar',
+                        onPressed: _start,
+                        icon: const Icon(
+                          Icons.refresh,
+                          color: gold,
+                        ),
+                      ),
+
+                      ElevatedButton(
+                        onPressed: () =>
+                            Navigator.pop(context),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: gold,
+                          foregroundColor: Colors.black,
+                        ),
+                        child: const Text('VOLTAR'),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  const Text(
+                    'OK / ESPACO: PLAY-PAUSA  |  '
+                    'SETAS: CONTROLOS  |  '
+                    'ESC: VOLTAR',
+                    style: TextStyle(
+                      color: Colors.grey,
+                      fontSize: 11,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          if (showControls)
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                color: Colors.black87,
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    if (widget.type != 'live')
-                      VideoProgressIndicator(
-                        c,
-                        allowScrubbing: true,
-                        colors: const VideoProgressColors(
-                          playedColor: gold,
-                          bufferedColor: Colors.grey,
-                          backgroundColor: Colors.white24,
-                        ),
-                      ),
-                    Row(
-                      children: [
-                        IconButton(
-                          onPressed: _togglePlay,
-                          icon: Icon(
-                            c.value.isPlaying
-                                ? Icons.pause
-                                : Icons.play_arrow,
-                            color: gold,
-                            size: 32,
-                          ),
-                        ),
-                        Text(
-                          _format(c.value.position),
-                          style: const TextStyle(
-                            color: Colors.white,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          widget.type == 'live'
-                              ? 'LIVE'
-                              : _format(c.value.duration),
-                          style: const TextStyle(
-                            color: gold,
-                          ),
-                        ),
-                        const Spacer(),
-                        ElevatedButton(
-                          onPressed: () =>
-                              Navigator.pop(context),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: gold,
-                            foregroundColor: Colors.black,
-                          ),
-                          child: const Text('VOLTAR'),
-                        ),
-                      ],
-                    ),
-                    const Text(
-                      'OK: PAUSA / PLAY   |   '
-                      'SETAS: CONTROLOS   |   '
-                      'BACK: VOLTAR',
-                      style: TextStyle(
-                        color: Colors.grey,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
