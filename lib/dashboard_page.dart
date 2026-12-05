@@ -252,8 +252,12 @@ class _PState extends State<PlayerPage>{
   @override Widget build(BuildContext context){
     return PopScope(canPop: true, child: Scaffold(backgroundColor: Colors.black, body: Center(child: err!=null? SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
       const Icon(Icons.live_tv, color: Color(0xFFFFD700), size:48), const SizedBox(height:12), Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:16), textAlign: TextAlign.center), const SizedBox(height:12),
-      Text('Tipo: ${widget.type} | Erro: $err', style: const TextStyle(color: Colors.redAccent, fontSize:10), textAlign: TextAlign.center), const SizedBox(height:6),
-      SelectableText('URL: $currentUrl', style: const TextStyle(color: Colors.yellow, fontSize:9), textAlign: TextAlign.center), const SizedBox(height:20),
+     const Text(
+  'Não foi possível reproduzir o conteúdo.',
+  style: TextStyle(color: Colors.redAccent, fontSize: 14),
+  textAlign: TextAlign.center,
+),
+const SizedBox(height: 20),
       SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ setState(()=> attempt=0); _init(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:16)))),
       const SizedBox(height:10),
       SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openExternal, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('ABRIR COM PLAYER DO SISTEMA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
