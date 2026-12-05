@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'welcome_page.dart';
 
@@ -201,96 +202,140 @@ class _SState extends State<SeriesPage>{
   }
 }
 
-// PLAYER BUILD 203 - PLAYER IGUAL AO OUTRO APP - COM PROGRESSO + PAUSE + VOLTAR
-class PlayerPage extends StatefulWidget{ final String title; final String url; final String? urlAlt; final String type; const PlayerPage({super.key, required this.title, required this.url, this.urlAlt, this.type='live'}); @override State<PlayerPage> createState()=> _PState(); }
-class _PState extends State<PlayerPage>{
-  VideoPlayerController? ctrl; String? err; bool ready=false; int attempt=0; String currentUrl=''; bool showControls=true;
+// TVALLSTREAM - WINDOWS MEDIA KIT PLAYER
 
-  @override void initState(){ super.initState(); currentUrl = widget.url; _init(currentUrl); }
+class PlayerPage extends StatefulWidget {
+  final String title;
+  final String url;
+  final String? urlAlt;
+  final String type;
 
-  VideoFormat _hint(String u){ if(u.endsWith('.m3u8')) return VideoFormat.hls; return VideoFormat.other; }
+  const PlayerPage({
+    super.key,
+    required this.title,
+    required this.url,
+    this.urlAlt,
+    this.type = 'live',
+  });
 
-  Future<void> _init(String u) async{
-    setState((){ currentUrl = u; err=null; ready=false; });
-    try{
-      final c = VideoPlayerController.networkUrl(
-        Uri.parse(u),
-        httpHeaders: {
-          'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
-          'Referer': 'http://tvallstream.org/',
-          'Origin': 'http://tvallstream.org',
-          'Accept': '*/*',
-        },
-        formatHint: _hint(u),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true, allowBackgroundPlayback: false),
+  @override
+  State<PlayerPage> createState() => _PState();
+}
+
+class _PState extends State<PlayerPage> {
+  late final Player player;
+  late final VideoController controller;
+
+  bool failed = false;
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+
+    player = Player();
+    controller = VideoController(player);
+
+    player.stream.error.listen((error) {
+      if (!mounted) return;
+      setState(() {
+        failed = true;
+        loading = false;
+      });
+    });
+
+    _open();
+  }
+
+  Future<void> _open() async {
+    setState(() {
+      failed = false;
+      loading = true;
+    });
+
+    try {
+      await player.open(
+        Media(widget.url),
+        play: true,
       );
-      await c.initialize().timeout(const Duration(seconds:30));
-      await c.play();
-      c.addListener((){ if(mounted) setState((){}); });
-      if(mounted) setState((){ ctrl=c; ready=true; });
-    }catch(e){
-      if(attempt==0 && widget.urlAlt!=null && widget.urlAlt!=u){ attempt=1; _init(widget.urlAlt!); return; }
-      if(attempt<=1 && u.startsWith('http://')){ attempt=2; _init(u.replaceFirst('http://','https://')); return; }
-      if(attempt<=2 && u.startsWith('https://')){ attempt=3; _init(u.replaceFirst('https://','http://')); return; }
-      if(mounted) setState(()=> err=e.toString());
+
+      if (!mounted) return;
+      setState(() => loading = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        failed = true;
+        loading = false;
+      });
     }
   }
 
-  Future<void> _openExternal() async{
-    try{
-      final uri = Uri.parse(currentUrl);
-      if(await canLaunchUrl(uri)){
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    }catch(e){ setState(()=> err='Externo: $e'); }
+  @override
+  void dispose() {
+    player.dispose();
+    super.dispose();
   }
 
-  String _format(Duration d){ String two(int n)=> n.toString().padLeft(2,'0'); return '${two(d.inMinutes)}:${two(d.inSeconds%60)}'; }
-
-  @override void dispose(){ ctrl?.dispose(); super.dispose(); }
-
-  @override Widget build(BuildContext context){
-    return PopScope(canPop: true, child: Scaffold(backgroundColor: Colors.black, body: Center(child: err!=null? SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-      const Icon(Icons.live_tv, color: Color(0xFFFFD700), size:48), const SizedBox(height:12), Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:16), textAlign: TextAlign.center), const SizedBox(height:12),
-     const Text(
-  'Não foi possível reproduzir o conteúdo.',
-  style: TextStyle(color: Colors.redAccent, fontSize: 14),
-  textAlign: TextAlign.center,
-),
-const SizedBox(height: 20),
-      SizedBox(width: double.infinity, child: ElevatedButton(onPressed:(){ setState(()=> attempt=0); _init(widget.url); }, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize:16)))),
-      const SizedBox(height:10),
-      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _openExternal, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3), padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('ABRIR COM PLAYER DO SISTEMA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-      const SizedBox(height:10), SizedBox(width: double.infinity, child: ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[800], padding: const EdgeInsets.symmetric(vertical:16)), child: const Text('VOLTAR PARA A LISTA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14)))),
-    ])) : !ready? const Column(mainAxisAlignment: MainAxisAlignment.center, children:[CircularProgressIndicator(color: Color(0xFFFFD700)), SizedBox(height:12), Text('A ligar stream...', style: TextStyle(color: Colors.white))]) : GestureDetector(onTap:(){ setState(()=> showControls=!showControls); }, child: Stack(children:[
-      Center(child: AspectRatio(aspectRatio: ctrl!.value.aspectRatio==0?16/9:ctrl!.value.aspectRatio, child: VideoPlayer(ctrl!))),
-      if(showControls) Positioned.fill(child: Container(color: Colors.black54, child: Column(children:[
-        // Top bar igual ao outro app
-        Container(color: Colors.black87, padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context)), Expanded(child: Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize:14), overflow: TextOverflow.ellipsis)), Text(widget.type.toUpperCase(), style: const TextStyle(color: Color(0xFFFFD700), fontSize:10))])),
-        const Spacer(),
-        // Center play/pause igual ao outro app
-        Row(mainAxisAlignment: MainAxisAlignment.center, children:[
-          IconButton(icon: const Icon(Icons.replay_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position - const Duration(seconds:10); ctrl!.seekTo(pos<Duration.zero? Duration.zero: pos); }),
-          const SizedBox(width:20),
-          Container(decoration: const BoxDecoration(color: Color(0xFFFFD700), shape: BoxShape.circle), child: IconButton(icon: Icon(ctrl!.value.isPlaying? Icons.pause: Icons.play_arrow, color: Colors.black, size:36), onPressed:(){ setState((){ if(ctrl!.value.isPlaying) ctrl!.pause(); else ctrl!.play(); }); })),
-          const SizedBox(width:20),
-          IconButton(icon: const Icon(Icons.forward_10, color: Colors.white, size:36), onPressed:(){ final pos = ctrl!.value.position + const Duration(seconds:10); ctrl!.seekTo(pos); }),
-        ]),
-        const Spacer(),
-        // Bottom bar com progresso igual ao outro app
-        Container(color: Colors.black87, padding: const EdgeInsets.all(12), child: Column(children:[
-          VideoProgressIndicator(ctrl!, allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFFFFD700), bufferedColor: Colors.grey, backgroundColor: Colors.white24)),
-          const SizedBox(height:8),
-          Row(children:[
-            Text(_format(ctrl!.value.position), style: const TextStyle(color: Colors.white, fontSize:12)),
-            const Spacer(),
-            Text(ctrl!.value.duration==Duration.zero? 'LIVE': _format(ctrl!.value.duration), style: const TextStyle(color: Colors.white, fontSize:12)),
-            const Spacer(),
-            ElevatedButton(onPressed:()=> Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('VOLTAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-          ]),
-        ])),
-      ]))),
-    ])),
-    )));
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: const Color(0xFFFFD700),
+        title: Text(widget.title),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(widget.type.toUpperCase()),
+          ),
+        ],
+      ),
+      body: failed
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    color: Colors.redAccent,
+                    size: 48,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Não foi possível reproduzir o conteúdo.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    onPressed: _open,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD700),
+                      foregroundColor: Colors.black,
+                    ),
+                    child: const Text('TENTAR DE NOVO'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('VOLTAR'),
+                  ),
+                ],
+              ),
+            )
+          : Stack(
+              children: [
+                Positioned.fill(
+                  child: Video(controller: controller),
+                ),
+                if (loading)
+                  const Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFFFFD700),
+                    ),
+                  ),
+              ],
+            ),
+    );
   }
 }
