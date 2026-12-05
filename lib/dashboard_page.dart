@@ -9,7 +9,14 @@ import 'welcome_page.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
-  const DashboardPage({super.key, required this.mac, this.dnsUrl='http://tvallstream.net', this.username='appteste', this.password='ea2eac0aee', this.expireDate='2026-12-01'});
+ const DashboardPage({
+  super.key,
+  required this.mac,
+  required this.dnsUrl,
+  required this.username,
+  required this.password,
+  required this.expireDate,
+});
   @override State<DashboardPage> createState()=> _DState();
 }
 
