@@ -1,7 +1,8 @@
+// main.dart - BUILD 227 WINDOWS
 
-// main.dart - BUILD 226
-
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'welcome_page.dart';
 import 'secure_session_storage.dart';
@@ -10,13 +11,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   const supabaseUrl =
-          'https://ihzzgtkavmkrvgsxshhy.supabase.co';
+      'https://ihzzgtkavmkrvgsxshhy.supabase.co';
 
   const supabaseKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',
   );
 
   try {
+    if (Platform.isWindows) {
+      MediaKit.ensureInitialized();
+    }
+
     if (supabaseKey.isEmpty) {
       throw StateError('Configuracao em falta');
     }
