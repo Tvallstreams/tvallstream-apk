@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 226 - diagnostico
+// dashboard_page.dart - BUILD 228 WINDOWS
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -11,7 +11,9 @@ import 'welcome_page.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
-  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate});
+  final String initialSection;
+  final bool fromHome;
+  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false});
   @override State<DashboardPage> createState()=> _DState();
 }
 
@@ -34,13 +36,15 @@ class _DState extends State<DashboardPage> {
 
   @override void initState(){
     super.initState();
+    tab = tabNames.contains(widget.initialSection) ? widget.initialSection : 'live';
+    tabIndex = tabNames.indexOf(tab);
     _start();
     _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
     WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) screenFocus.requestFocus(); });
   }
   Future<void> _start() async {
     await _checkLicense();
-    if(mounted && _authorized && !_leaving) await _loadTab('live');
+    if(mounted && _authorized && !_leaving) await _loadTab(tab);
   }
   Future<void> _checkLicense() async {
     if(_checking || _leaving || !mounted) return;
@@ -154,6 +158,19 @@ class _DState extends State<DashboardPage> {
       Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
     }
   }
+  void _returnHome(){
+    if (!mounted || _leaving) return;
+    if (!widget.fromHome || !Navigator.of(context).canPop()) {
+      _goBack();
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    _leaving = true;
+    _authorized = false;
+    _licenseTimer?.cancel();
+    Navigator.of(context).pop();
+  }
+
   void _goBack(){
     if(!mounted || _leaving) return;
     _leaving = true;
@@ -166,9 +183,7 @@ class _DState extends State<DashboardPage> {
     if(e is! KeyDownEvent) return KeyEventResult.ignored;
     final items=filtered; const cols=6;
     if(e.logicalKey==LogicalKeyboardKey.goBack||e.logicalKey==LogicalKeyboardKey.escape){
-      if(focusArea==2&&gridIndex>=cols){ setState(()=> gridIndex=0); _ensureVisible(); return KeyEventResult.handled; }
-      if(focusArea!=2){ setState(()=> focusArea=2); return KeyEventResult.handled; }
-      _goBack(); return KeyEventResult.handled;
+      _returnHome(); return KeyEventResult.handled;
     }
     if(e.logicalKey==LogicalKeyboardKey.arrowUp){
       if(focusArea==2){ if(gridIndex<cols) setState(()=> focusArea=0); else { setState(()=> gridIndex-=cols); _ensureVisible(); } }
@@ -207,8 +222,8 @@ class _DState extends State<DashboardPage> {
   @override Widget build(BuildContext context){
     final items=filtered;
     if(gridIndex>=items.length&&items.isNotEmpty) gridIndex=0;
-    return PopScope(canPop: false, onPopInvoked: (didPop){ if(!didPop) _goBack(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 226 - ${widget.mac}', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
+    return PopScope(canPop: false, onPopInvoked: (didPop){ if(!didPop) _returnHome(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
+      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ TextButton.icon(onPressed: _returnHome, icon: const Icon(Icons.arrow_back, color: Colors.black), label: const Text('HOME', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))), const SizedBox(width: 8), const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 228 WINDOWS', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
       Container(color: focusArea==0? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(6), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), const Text('▲ CIMA=ABAS', style: TextStyle(color: Colors.yellow, fontSize:11, fontWeight: FontWeight.bold))])),
       Container(color: focusArea==1? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
       Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(loadError.isEmpty ? 'Sem conteudo' : loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
