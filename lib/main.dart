@@ -1,4 +1,5 @@
-// main.dart - BUILD 228 WINDOWS
+// main.dart - BUILD 229 ANDROID
+// Android, Android TV and Fire Stick
 // Multilingual support
 
 import 'dart:io';
@@ -24,7 +25,7 @@ Future<void> main() async {
   try {
     await languageController.load();
 
-    if (Platform.isWindows) {
+    if (Platform.isAndroid) {
       MediaKit.ensureInitialized();
     }
 
@@ -83,7 +84,12 @@ class TvAllStreamApp extends StatelessWidget {
           supportedLocales:
               AppLocalizations.supportedLocales,
 
-          theme: ThemeData.dark().copyWith(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFFFFD700),
+              brightness: Brightness.dark,
+            ),
             scaffoldBackgroundColor:
                 const Color(0xFF0A0A0A),
           ),
