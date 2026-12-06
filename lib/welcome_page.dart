@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 228 WINDOWS
+// welcome_page.dart - BUILD 229 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -52,7 +52,7 @@ class _WState extends State<WelcomePage> {
         await prefs.remove(key);
       }
 
-      // Identificacao permanente do Windows.
+      // Identificacao persistente do Android.
       final hardwareMac = await DeviceIdentity.getFixedMac();
 
       if (!mounted) return;
@@ -60,6 +60,14 @@ class _WState extends State<WelcomePage> {
       setState(() {
         fixedMac = hardwareMac ?? '';
       });
+
+      if (hardwareMac == null || hardwareMac.isEmpty) {
+        setState(() {
+          loading = false;
+          msg = 'error';
+        });
+        return;
+      }
 
       // Preservar autenticacao segura do Supabase.
       if (supabase.auth.currentSession == null) {
@@ -94,7 +102,7 @@ class _WState extends State<WelcomePage> {
   Future<void> _go() async {
     if (loading) return;
 
-    if (deviceId.isEmpty) {
+    if (deviceId.isEmpty || fixedMac.isEmpty) {
       setState(() => loading = true);
       await _prepare();
       return;
@@ -158,7 +166,7 @@ class _WState extends State<WelcomePage> {
 
       navigator.pushReplacement<void, void>(
         MaterialPageRoute<void>(
-          builder: (_) => Platform.isWindows
+          builder: (_) => Platform.isAndroid
               ? HomePage(
                   mac: mac,
                   fixedMac: hardwareMac,
@@ -306,7 +314,7 @@ class _WState extends State<WelcomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final isWindows = Platform.isWindows;
+    final isAndroid = Platform.isAndroid;
     final t = AppLocalizations.of(context);
     final message = switch (msg) {
       'loading' => t.loading,
@@ -319,7 +327,8 @@ class _WState extends State<WelcomePage> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
-      body: Focus(
+      body: SafeArea(
+        child: Focus(
         focusNode: focusNode,
         autofocus: true,
         onKeyEvent: _onKey,
@@ -354,7 +363,7 @@ class _WState extends State<WelcomePage> {
                   ),
                   child: Column(
                     children: [
-                      if (isWindows) ...[
+                      if (isAndroid) ...[
                         Text(
                           t.deviceMac,
                           style: const TextStyle(
@@ -382,10 +391,10 @@ class _WState extends State<WelcomePage> {
                         const Divider(color: Colors.white24),
                         const SizedBox(height: 20),
                       ],
-                      if (isWindows)
+                      if (isAndroid)
                         Text(t.sendMac, textAlign: TextAlign.center),
                       ExpansionTile(
-                        initiallyExpanded: !isWindows,
+                        initiallyExpanded: false,
                         title: const Text('UUID'),
                         children: [
                           SelectableText(
@@ -448,6 +457,7 @@ class _WState extends State<WelcomePage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
