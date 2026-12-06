@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 231 ANDROID
+// player_page.dart - BUILD 232 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -7,11 +7,21 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+class LiveChannel {
+  final String title;
+  final String url;
+  final String? urlAlt;
+  const LiveChannel({required this.title, required this.url, this.urlAlt});
+}
+
 class PlayerPage extends StatefulWidget {
   final String title;
   final String url;
   final String? urlAlt;
   final String type;
+  final int channelCount;
+  final int initialChannelIndex;
+  final LiveChannel Function(int)? channelAt;
 
   const PlayerPage({
     super.key,
@@ -19,6 +29,9 @@ class PlayerPage extends StatefulWidget {
     required this.url,
     this.urlAlt,
     this.type = 'live',
+    this.channelCount = 0,
+    this.initialChannelIndex = 0,
+    this.channelAt,
   });
 
   @override
@@ -47,6 +60,35 @@ class _PState extends State<PlayerPage> {
   Timer? _controlsTimer;
   bool _dialogOpen = false;
   bool _leaving = false;
+  late int _channelIndex;
+  late LiveChannel _channel;
+  bool _zapping = false;
+  bool _showChannelName = false;
+  Timer? _channelNameTimer;
+  bool get _canZap => isLive && widget.channelAt != null && widget.channelCount > 1;
+
+  Future<void> _zap(int delta) async {
+    if (!_canZap || _zapping || loading || _leaving || _dialogOpen) return;
+    final next = _channelIndex + delta;
+    if (next < 0 || next >= widget.channelCount) return;
+    _zapping = true;
+    _channelNameTimer?.cancel();
+    try {
+      final channel = widget.channelAt!(next);
+      setState(() {
+        _channelIndex = next;
+        _channel = channel;
+        _showChannelName = true;
+      });
+      await _start(zapping: true);
+      if (!mounted || _leaving) return;
+      _channelNameTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _showChannelName = false);
+      });
+    } finally {
+      _zapping = false;
+    }
+  }
 
   void _armControls() {
     _controlsTimer?.cancel();
@@ -62,7 +104,7 @@ class _PState extends State<PlayerPage> {
     if (_leaving) return;
     _leaving = true;
     _controlsTimer?.cancel();
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(isLive && widget.channelAt != null ? _channelIndex : null);
   }
 
   Future<void> _chooseTrack(bool audio) async {
@@ -149,6 +191,8 @@ class _PState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _channelIndex = widget.initialChannelIndex;
+    _channel = LiveChannel(title: widget.title, url: widget.url, urlAlt: widget.urlAlt);
     HardwareKeyboard.instance.addHandler(_observeKey);
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     _start();
@@ -213,7 +257,7 @@ class _PState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _start() async {
+  Future<void> _start({bool zapping = false}) async {
     _controlsTimer?.cancel();
     final attempt = ++generation;
 
@@ -221,7 +265,7 @@ class _PState extends State<PlayerPage> {
 
     setState(() {
       loading = true;
-      showControls = true;
+      showControls = !zapping;
       failed = false;
       playing = false;
       playbackError = '';
@@ -231,18 +275,18 @@ class _PState extends State<PlayerPage> {
 
     await _releasePlayer();
 
-    if (!mounted || attempt != generation) return;
+    if (!mounted || _leaving || attempt != generation) return;
 
     final candidates = <String>{
-      widget.url,
-      if (widget.urlAlt != null) widget.urlAlt!,
+      _channel.url,
+      if (_channel.urlAlt != null) _channel.urlAlt!,
     };
 
-    final original = Uri.tryParse(widget.url);
+    final original = Uri.tryParse(_channel.url);
     final errors = <String>[];
 
     for (final address in candidates) {
-      if (!mounted || attempt != generation) return;
+      if (!mounted || _leaving || attempt != generation) return;
 
       final uri = Uri.tryParse(address);
 
@@ -363,14 +407,18 @@ class _PState extends State<PlayerPage> {
           loading = false;
           failed = false;
         });
-        _focusPlay();
-        _armControls();
+        if (zapping) {
+          focusNode.requestFocus();
+        } else {
+          _focusPlay();
+          _armControls();
+        }
 
         return;
       } catch (error) {
         opening = false;
 
-        if (!mounted || attempt != generation) {
+        if (!mounted || _leaving || attempt != generation) {
           return;
         }
 
@@ -388,7 +436,7 @@ class _PState extends State<PlayerPage> {
       }
     }
 
-    if (!mounted || attempt != generation) return;
+    if (!mounted || _leaving || attempt != generation) return;
 
     setState(() {
       loading = false;
@@ -490,6 +538,11 @@ class _PState extends State<PlayerPage> {
       _togglePlay();
       return KeyEventResult.handled;
     }
+    if (_canZap && !showControls && !_dialogOpen &&
+        (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown)) {
+      unawaited(_zap(key == LogicalKeyboardKey.arrowUp ? 1 : -1));
+      return KeyEventResult.handled;
+    }
     if (!showControls && !loading && !failed) {
       setState(() => showControls = true);
       _focusPlay();
@@ -547,6 +600,7 @@ class _PState extends State<PlayerPage> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_observeKey);
     _controlsTimer?.cancel();
+    _channelNameTimer?.cancel();
     generation++;
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     focusNode.dispose();
@@ -561,7 +615,9 @@ class _PState extends State<PlayerPage> {
     final vc = controller;
     final l = AppLocalizations.of(context);
 
-    return Scaffold(
+    return PopScope(canPop: false, onPopInvoked: (didPop) {
+      if (!didPop && !_leaving) unawaited(_leave());
+    }, child: Scaffold(
       backgroundColor: Colors.black,
       body: Listener(onPointerDown: (_) => _armControls(), child: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
@@ -619,10 +675,18 @@ class _PState extends State<PlayerPage> {
               _errorScreen()
             else
               _videoControls(),
+            if (_showChannelName && !showControls && !failed)
+              Positioned(top: 20, left: 24, right: 24, child: IgnorePointer(
+                child: Align(alignment: Alignment.topLeft, child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  color: Colors.black87,
+                  child: Text(_channel.title, style: const TextStyle(color: gold, fontSize: 20)),
+                )),
+              )),
           ],
         ),
       )))),
-    );
+    ));
   }
 
   Widget _errorScreen() {
@@ -638,7 +702,7 @@ class _PState extends State<PlayerPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            widget.title,
+            _channel.title,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.white,
@@ -719,7 +783,7 @@ class _PState extends State<PlayerPage> {
                   IconButton(style: _remoteStyle, tooltip: l.back, onPressed: () => _leave(), icon: const Icon(Icons.arrow_back)),
                   Expanded(
                     child: Text(
-                      widget.title,
+                      _channel.title,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
