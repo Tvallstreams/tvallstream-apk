@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 228 WINDOWS
+// player_page.dart - BUILD 229 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -39,6 +39,27 @@ class _PState extends State<PlayerPage> {
   bool failed = false;
   bool showControls = true;
   bool playing = false;
+  double volume = 70;
+  bool immersive = true;
+
+  Future<void> _setVolume(double value) async {
+    final p = player;
+    if (p == null || loading || failed) return;
+    try {
+      await p.setVolume(value);
+      if (mounted && identical(player, p)) {
+        setState(() => volume = value);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleFullscreen() async {
+    final next = !immersive;
+    await SystemChrome.setEnabledSystemUIMode(
+      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+    if (mounted) setState(() => immersive = next);
+  }
 
   int generation = 0;
 
@@ -52,6 +73,7 @@ class _PState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     _start();
   }
 
@@ -250,7 +272,7 @@ class _PState extends State<PlayerPage> {
 
         opening = false;
 
-        await p.setVolume(70);
+        await p.setVolume(volume);
 
         if (!active()) return;
 
@@ -373,6 +395,8 @@ class _PState extends State<PlayerPage> {
       return KeyEventResult.handled;
     }
 
+    if (!focusNode.hasPrimaryFocus) return KeyEventResult.ignored;
+
     if (key == LogicalKeyboardKey.select ||
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
@@ -400,7 +424,10 @@ class _PState extends State<PlayerPage> {
     if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown) {
       setState(() {
-        showControls = !showControls;
+        showControls = true;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) focusNode.focusInDirection(TraversalDirection.down);
       });
 
       return KeyEventResult.handled;
@@ -427,6 +454,7 @@ class _PState extends State<PlayerPage> {
   @override
   void dispose() {
     generation++;
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     focusNode.dispose();
     unawaited(_releasePlayer());
     super.dispose();
@@ -439,7 +467,9 @@ class _PState extends State<PlayerPage> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Focus(
+      body: Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{SingleActivator(LogicalKeyboardKey.select): ActivateIntent()},
+        child: Focus(
         focusNode: focusNode,
         autofocus: true,
         onKeyEvent: _onKey,
@@ -490,7 +520,7 @@ class _PState extends State<PlayerPage> {
               _videoControls(),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -576,9 +606,10 @@ class _PState extends State<PlayerPage> {
             right: 0,
             child: Container(
               color: Colors.black87,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(8),
               child: Row(
                 children: [
+                  IconButton(tooltip: l.back, onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back, color: gold)),
                   Expanded(
                     child: Text(
                       widget.title,
@@ -607,7 +638,7 @@ class _PState extends State<PlayerPage> {
             right: 0,
             child: Container(
               color: Colors.black87,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -623,7 +654,9 @@ class _PState extends State<PlayerPage> {
                           : null,
                     ),
 
-                  Row(
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                     children: [
                       IconButton(
                         tooltip: playing ? l.pause : l.play,
@@ -664,7 +697,7 @@ class _PState extends State<PlayerPage> {
                         ),
                       ),
 
-                      const Spacer(),
+                      const SizedBox(width: 12),
 
                       Text(
                         isLive
@@ -675,7 +708,7 @@ class _PState extends State<PlayerPage> {
                         ),
                       ),
 
-                      const Spacer(),
+                      const SizedBox(width: 12),
 
                       IconButton(
                         tooltip: l.reload,
@@ -686,6 +719,13 @@ class _PState extends State<PlayerPage> {
                         ),
                       ),
 
+                      IconButton(
+                        tooltip: l.volume,
+                        onPressed: () => _setVolume(volume == 0 ? 70 : 0),
+                        icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up, color: gold),
+                      ),
+                      SizedBox(width: 110, child: Slider(value: volume, min: 0, max: 100, activeColor: gold, onChanged: _setVolume)),
+                      IconButton(tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen, color: gold)),
                       ElevatedButton(
                         onPressed: () =>
                             Navigator.pop(context),
@@ -696,17 +736,8 @@ class _PState extends State<PlayerPage> {
                         child: Text(l.back.toUpperCase()),
                       ),
                     ],
-                  ),
+                  )),
 
-                  const SizedBox(height: 6),
-
-                  Text(
-                    'OK / Space: ${l.play} / ${l.pause}  |  ESC: ${l.back}',
-                    style: const TextStyle(
-                      color: Colors.grey,
-                      fontSize: 11,
-                    ),
-                  ),
                 ],
               ),
             ),
