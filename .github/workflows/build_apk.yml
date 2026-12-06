@@ -52,7 +52,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
           test -s "$ks"
           echo "OK: Base64 decoded"
-
+          sha256sum "$ks"
           echo "TEST 2: Keystore password"
           keytool -list \
             -keystore "$ks" \
