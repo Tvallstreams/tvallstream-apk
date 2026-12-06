@@ -94,3 +94,41 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Generate translations
+        run: flutter gen-l10n
+      - name: Analyze active Dart files
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart
+      - name: Build APK
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          flutter build apk --release --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Sign and verify APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!var}"
+          done
+          umask 077
+          ks=$(mktemp)
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          tools=$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$tools"
+          mkdir -p dist
+          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
+          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk
+          "$tools" verify --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk | grep -i '7a8300ad7be555943cb6bf69e6faafd3e5dd850b9e2523747df203e5bdbcac2b'
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVAllstream-BUILD-229-ANDROID-TEST-01
+          path: dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk
+          if-no-files-found: error
+          retention-days: 7
