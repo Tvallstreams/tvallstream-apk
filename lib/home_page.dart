@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 229 ANDROID
+// home_page.dart - BUILD 230 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -263,7 +263,7 @@ class _HomePageState extends State<HomePage> {
     required bool compact,
   }) {
     return SizedBox(
-      height: large ? (compact ? 108 : 190) : (compact ? 52 : 78),
+      height: double.infinity,
       child: ElevatedButton(
         autofocus: autofocus,
         onPressed: onPressed,
@@ -271,7 +271,11 @@ class _HomePageState extends State<HomePage> {
           elevation: const WidgetStatePropertyAll(0),
           padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: compact ? 6 : 16, vertical: 4)),
           foregroundColor:
-              const WidgetStatePropertyAll(gold),
+              WidgetStateProperty.resolveWith<Color>((states) {
+                if (states.contains(WidgetState.disabled)) return Colors.grey;
+                return states.contains(WidgetState.focused) || states.contains(WidgetState.hovered)
+                    ? Colors.black : gold;
+              }),
           backgroundColor:
               WidgetStateProperty.resolveWith<Color>(
             (states) {
@@ -281,7 +285,7 @@ class _HomePageState extends State<HomePage> {
 
               if (states.contains(WidgetState.focused) ||
                   states.contains(WidgetState.hovered)) {
-                return const Color(0xFF92752D);
+                return gold;
               }
 
               return const Color(0xFF25200F);
@@ -312,7 +316,6 @@ class _HomePageState extends State<HomePage> {
                   Icon(
                     icon,
                     size: compact ? 36 : 70,
-                    color: Colors.white,
                   ),
                   SizedBox(height: compact ? 6 : 18),
                   Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
@@ -331,7 +334,6 @@ class _HomePageState extends State<HomePage> {
                   Icon(
                     icon,
                     size: compact ? 20 : 30,
-                    color: Colors.white,
                   ),
                   SizedBox(width: compact ? 4 : 10),
                   Flexible(
@@ -370,15 +372,22 @@ class _HomePageState extends State<HomePage> {
           builder: (context, constraints) {
             final narrow = constraints.maxWidth < 850 || constraints.maxHeight < 550;
             final columns = constraints.maxWidth >= 420 ? 3 : 2;
+            final landscape = constraints.maxWidth > constraints.maxHeight && columns == 3;
+            final margin = landscape ? (constraints.maxWidth * 0.035).clamp(16.0, 48.0).toDouble() : (narrow ? 10.0 : 40.0);
+            final usableHeight = constraints.maxHeight - margin * 2;
+            final mainHeight = landscape ? (usableHeight * 0.38).clamp(108.0, 360.0).toDouble() : (narrow ? 108.0 : 190.0);
+            final secondaryHeight = landscape ? (usableHeight * 0.19).clamp(52.0, 150.0).toDouble() : (narrow ? 52.0 : 78.0);
 
             return SingleChildScrollView(
-              padding: EdgeInsets.all(narrow ? 10 : 40),
+              padding: EdgeInsets.all(margin),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
+                  constraints: BoxConstraints(
+                    minHeight: landscape ? usableHeight.clamp(0.0, double.infinity).toDouble() : 0,
+                    maxWidth: landscape ? constraints.maxWidth : 1200,
                   ),
                   child: Column(
+                    mainAxisAlignment: landscape ? MainAxisAlignment.spaceBetween : MainAxisAlignment.start,
                     children: [
                       SizedBox(
                         width: double.infinity,
@@ -417,14 +426,14 @@ class _HomePageState extends State<HomePage> {
                             const NeverScrollableScrollPhysics(),
                         crossAxisSpacing: narrow ? 8 : 20,
                         mainAxisSpacing: 20,
-                        mainAxisExtent: narrow ? 108 : 190,
+                        mainAxisExtent: mainHeight,
                         children: [
                           _menuButton(
                             label: l10n.liveTv.toUpperCase(),
                             icon: Icons.live_tv,
                             large: true,
                              compact: narrow,
-                            autofocus: true,
+                            autofocus: enabled,
                             onPressed: enabled
                                 ? () => _openSection('live')
                                 : null,
@@ -459,7 +468,7 @@ class _HomePageState extends State<HomePage> {
                             const NeverScrollableScrollPhysics(),
                         crossAxisSpacing: narrow ? 8 : 20,
                         mainAxisSpacing: 12,
-                        mainAxisExtent: narrow ? 52 : 78,
+                        mainAxisExtent: secondaryHeight,
                         children: [
                           _menuButton(
                             label: l10n.reload.toUpperCase(),
