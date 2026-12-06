@@ -23,8 +23,84 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: zulu
+        
           java-version: '17'
+
+      - name: Validate Android signing before build
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "ERROR: Missing secret $var"
+              exit 1
+            fi
+          done
+
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          ks="$tmp/signing.jks"
+
+          echo "TEST 1: Base64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          test -s "$ks"
+          echo "OK: Base64 decoded"
+
+          echo "TEST 2: Keystore password"
+          keytool -list \
+            -keystore "$ks" \
+            -storetype JKS \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            > /dev/null
+          echo "OK: Keystore password"
+
+          echo "TEST 3: Key alias"
+          keytool -list \
+            -keystore "$ks" \
+            -storetype JKS \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" \
+            > /dev/null
+          echo "OK: Key alias"
+
+          echo "TEST 4: Private key password"
+          keytool -certreq \
+            -keystore "$ks" \
+            -storetype JKS \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -file "$tmp/test.csr"
+          echo "OK: Private key password"
+
+          echo "TEST 5: Certificate SHA256"
+          keytool -exportcert \
+            -keystore "$ks" \
+            -storetype JKS \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -file "$tmp/certificate.der"
+
+          actual=$(sha256sum "$tmp/certificate.der" | cut -d ' ' -f 1)
+          expected="f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13"
+
+          if [ "$actual" != "$expected" ]; then
+            echo "ERROR: Certificate SHA256 mismatch"
+            exit 1
+          fi
+
+          echo "OK: Certificate SHA256"
+          echo "ALL SIGNING TESTS PASSED"
+
       - name: Setup Flutter
+
         uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -124,7 +200,7 @@ jobs:
           mkdir -p dist
           "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
           "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk
-                    "$tools" verify --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
+          "$tools" verify --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
