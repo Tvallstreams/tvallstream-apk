@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_page.dart';
 import 'device_identity.dart';
+import 'home_page.dart';
+import 'account_page.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -139,16 +141,75 @@ class _WState extends State<WelcomePage> {
         return;
       }
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => DashboardPage(
-            mac: mac,
-            dnsUrl: dns,
-            username: user,
-            password: pass,
-            expireDate: exp,
-          ),
+      final navigator = Navigator.of(context);
+      final authId = deviceId;
+      final hardwareMac = fixedMac;
+
+      if (supabase.auth.currentUser?.id != authId) {
+        setState(() {
+          deviceId = '';
+          loading = false;
+          msg = 'Sessao alterada. Tenta novamente.';
+        });
+        return;
+      }
+
+      navigator.pushReplacement<void, void>(
+        MaterialPageRoute<void>(
+          builder: (_) => Platform.isWindows
+              ? HomePage(
+                  mac: mac,
+                  fixedMac: hardwareMac,
+                  deviceId: authId,
+                  dnsUrl: dns,
+                  username: user,
+                  password: pass,
+                  expireDate: exp,
+                  onOpenSection: (homeContext, section) async {
+                    await Navigator.of(homeContext).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => DashboardPage(
+                          mac: mac,
+                          dnsUrl: dns,
+                          username: user,
+                          password: pass,
+                          expireDate: exp,
+                          initialSection: section,
+                          fromHome: true,
+                        ),
+                      ),
+                    );
+                  },
+                  onOpenAccount: (homeContext) async {
+                    await Navigator.of(homeContext).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AccountPage(
+                          fixedMac: hardwareMac,
+                          deviceId: authId,
+                          mac: mac,
+                          expireDate: exp,
+                        ),
+                      ),
+                    );
+                  },
+                  onLicenseInvalid: () {
+                    // Use the navigator captured before replacing WelcomePage.
+                    if (!navigator.mounted) return;
+                    navigator.pushAndRemoveUntil<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const WelcomePage(),
+                      ),
+                      (_) => false,
+                    );
+                  },
+                )
+              : DashboardPage(
+                  mac: mac,
+                  dnsUrl: dns,
+                  username: user,
+                  password: pass,
+                  expireDate: exp,
+                ),
         ),
       );
     } catch (_) {
