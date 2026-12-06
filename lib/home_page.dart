@@ -1,8 +1,8 @@
-// home_page.dart - BUILD 228 WINDOWS
+// home_page.dart - BUILD 229 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
-import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'language_selector.dart';
@@ -250,7 +250,7 @@ class _HomePageState extends State<HomePage> {
     );
 
     if (confirmed == true && mounted) {
-      exit(0);
+      await SystemNavigator.pop();
     }
   }
 
@@ -260,14 +260,16 @@ class _HomePageState extends State<HomePage> {
     required VoidCallback? onPressed,
     required bool large,
     bool autofocus = false,
+    required bool compact,
   }) {
     return SizedBox(
-      height: large ? 190 : 78,
+      height: large ? (compact ? 108 : 190) : (compact ? 52 : 78),
       child: ElevatedButton(
         autofocus: autofocus,
         onPressed: onPressed,
         style: ButtonStyle(
           elevation: const WidgetStatePropertyAll(0),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: compact ? 6 : 16, vertical: 4)),
           foregroundColor:
               const WidgetStatePropertyAll(gold),
           backgroundColor:
@@ -309,18 +311,18 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Icon(
                     icon,
-                    size: 70,
+                    size: compact ? 36 : 70,
                     color: Colors.white,
                   ),
-                  const SizedBox(height: 18),
-                  Text(
+                  SizedBox(height: compact ? 6 : 18),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                     label,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 25,
+                    style: TextStyle(
+                      fontSize: compact ? 15 : 25,
                       fontWeight: FontWeight.bold,
                     ),
-                  ),
+                  ))),
                 ],
               )
             : Row(
@@ -328,16 +330,16 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Icon(
                     icon,
-                    size: 30,
+                    size: compact ? 20 : 30,
                     color: Colors.white,
                   ),
-                  const SizedBox(width: 10),
+                  SizedBox(width: compact ? 4 : 10),
                   Flexible(
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 16,
+                      style: TextStyle(
+                        fontSize: compact ? 12 : 16,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -366,10 +368,11 @@ class _HomePageState extends State<HomePage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final narrow = constraints.maxWidth < 750;
+            final narrow = constraints.maxWidth < 850 || constraints.maxHeight < 550;
+            final columns = constraints.maxWidth >= 420 ? 3 : 2;
 
             return SingleChildScrollView(
-              padding: EdgeInsets.all(narrow ? 16 : 40),
+              padding: EdgeInsets.all(narrow ? 10 : 40),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -387,8 +390,8 @@ class _HomePageState extends State<HomePage> {
                         children: [
                           Image.asset(
                             'assets/images/logo.png',
-                            width: narrow ? 85 : 115,
-                            height: narrow ? 85 : 115,
+                            width: narrow ? 52 : 115,
+                            height: narrow ? 52 : 115,
                             fit: BoxFit.contain,
                           ),
                           Wrap(
@@ -405,21 +408,22 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
                       ),
-                      const SizedBox(height: 45),
+                      SizedBox(height: narrow ? 10 : 45),
 
                       GridView.count(
-                        crossAxisCount: narrow ? 1 : 3,
+                        crossAxisCount: columns,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
-                        crossAxisSpacing: 20,
+                        crossAxisSpacing: narrow ? 8 : 20,
                         mainAxisSpacing: 20,
-                        mainAxisExtent: 190,
+                        mainAxisExtent: narrow ? 108 : 190,
                         children: [
                           _menuButton(
                             label: l10n.liveTv.toUpperCase(),
                             icon: Icons.live_tv,
                             large: true,
+                             compact: narrow,
                             autofocus: true,
                             onPressed: enabled
                                 ? () => _openSection('live')
@@ -429,6 +433,7 @@ class _HomePageState extends State<HomePage> {
                             label: l10n.movies.toUpperCase(),
                             icon: Icons.movie_outlined,
                             large: true,
+                             compact: narrow,
                             onPressed: enabled
                                 ? () => _openSection('vod')
                                 : null,
@@ -437,6 +442,7 @@ class _HomePageState extends State<HomePage> {
                             label: l10n.series.toUpperCase(),
                             icon: Icons.video_library_outlined,
                             large: true,
+                             compact: narrow,
                             onPressed: enabled
                                 ? () => _openSection('series')
                                 : null,
@@ -444,27 +450,29 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
 
-                      const SizedBox(height: 25),
+                      SizedBox(height: narrow ? 8 : 25),
 
                       GridView.count(
-                        crossAxisCount: narrow ? 1 : 3,
+                        crossAxisCount: columns,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
-                        crossAxisSpacing: 20,
+                        crossAxisSpacing: narrow ? 8 : 20,
                         mainAxisSpacing: 12,
-                        mainAxisExtent: 78,
+                        mainAxisExtent: narrow ? 52 : 78,
                         children: [
                           _menuButton(
                             label: l10n.reload.toUpperCase(),
                             icon: Icons.refresh,
                             large: false,
+                             compact: narrow,
                             onPressed: enabled ? _reload : null,
                           ),
                           _menuButton(
                             label: l10n.account.toUpperCase(),
                             icon: Icons.person,
                             large: false,
+                             compact: narrow,
                             onPressed:
                                 enabled ? _openAccount : null,
                           ),
@@ -472,12 +480,13 @@ class _HomePageState extends State<HomePage> {
                             label: l10n.exit.toUpperCase(),
                             icon: Icons.logout,
                             large: false,
+                             compact: narrow,
                             onPressed: _exit,
                           ),
                         ],
                       ),
 
-                      const SizedBox(height: 35),
+                      SizedBox(height: narrow ? 8 : 35),
 
                       const Divider(color: darkGold),
 
