@@ -1,10 +1,11 @@
-name: Build TVAllstream Windows 228
+
+name: Build TVAllstream Windows 233
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - build-228-windows
+      - build-233-windows
     paths:
       - '.github/workflows/build_windows.yml'
 
@@ -13,9 +14,9 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-228-windows'
+    if: github.ref == 'refs/heads/build-233-windows'
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -41,6 +42,40 @@ jobs:
       - name: Check Dart code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/l10n
 
+      - name: Prepare original Windows icon
+        shell: pwsh
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE -ne 0) {
+            throw "Pillow installation failed"
+          }
+
+          @'
+          from PIL import Image, ImageOps
+          from pathlib import Path
+
+          logo = Image.open("assets/images/logo.png").convert("RGBA")
+          icon = ImageOps.pad(
+              logo,
+              (256, 256),
+              method=Image.Resampling.LANCZOS,
+              color=(0, 0, 0, 0)
+          )
+
+          target = Path("windows/runner/resources/app_icon.ico")
+          target.parent.mkdir(parents=True, exist_ok=True)
+
+          icon.save(
+              target,
+              format="ICO",
+              sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)]
+          )
+          '@ | python -
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Icon generation failed"
+          }
+
       - name: Build Windows application
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
@@ -52,10 +87,125 @@ jobs:
 
           flutter build windows --release "--dart-define=SUPABASE_PUBLISHABLE_KEY=$env:SUPABASE_PUBLISHABLE_KEY"
 
-      - name: Upload Windows application
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows build failed"
+          }
+
+          if (!(Test-Path "build/windows/x64/runner/Release/tvallstream.exe")) {
+            throw "TVAllstream executable not found"
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup installation failed"
+          }
+
+      - name: Prepare Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path installer | Out-Null
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          @'
+          #define MyAppName "TVAllstream"
+          #define MyAppVersion "233.0"
+          #define MyAppPublisher "TVAllstream"
+          #define MyAppExeName "tvallstream.exe"
+
+          [Setup]
+          AppId=TVAllstream.Windows
+          AppName={#MyAppName}
+          AppVersion={#MyAppVersion}
+          AppPublisher={#MyAppPublisher}
+          DefaultDirName={localappdata}\Programs\TVAllstream
+          DefaultGroupName=TVAllstream
+          DisableProgramGroupPage=yes
+          OutputDir=..\dist
+          OutputBaseFilename=TVAllstream-Setup
+          SetupIconFile=..\windows\runner\resources\app_icon.ico
+          UninstallDisplayIcon={app}\{#MyAppExeName}
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          CloseApplications=yes
+          RestartApplications=no
+          AllowNoIcons=yes
+
+          [Languages]
+          Name: "english"; MessagesFile: "compiler:Default.isl"
+          Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
+          Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+          Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+          Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+          Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+          Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
+          Name: "dutch"; MessagesFile: "compiler:Languages\Dutch.isl"
+
+          [Tasks]
+          Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+          [Files]
+          Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\TVAllstream"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+          Name: "{autodesktop}\TVAllstream"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,TVAllstream}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+          '@ | Set-Content -Path installer\TVAllstream.iss -Encoding UTF8
+
+      - name: Compile Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+
+          if (!(Test-Path $iscc)) {
+            $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          }
+
+          if (!(Test-Path $iscc)) {
+            throw "Inno Setup compiler not found"
+          }
+
+          & $iscc "installer\TVAllstream.iss"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installer compilation failed"
+          }
+
+      - name: Verify Windows installer
+        shell: pwsh
+        run: |
+          $setup = "dist\TVAllstream-Setup.exe"
+
+          if (!(Test-Path $setup)) {
+            throw "Installer executable not found"
+          }
+
+          $file = Get-Item $setup
+
+          if ($file.Length -lt 1MB) {
+            throw "Installer file is unexpectedly small"
+          }
+
+          Write-Host "Installer generated successfully"
+          Write-Host "File: $($file.Name)"
+          Write-Host "Size: $([math]::Round($file.Length / 1MB, 2)) MB"
+
+          Get-FileHash $setup -Algorithm SHA256
+
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-Windows-BUILD-228-TEST-03
-          path: build/windows/x64/runner/Release/
+          name: TVAllstream-Windows-BUILD-233-SETUP-TEST-01
+          path: dist/TVAllstream-Setup.exe
           if-no-files-found: error
           retention-days: 7
