@@ -1,9 +1,10 @@
-name: Build TVAllstream Android 229
+
+name: Build TVAllstream Android 230
 
 on:
   workflow_dispatch:
   push:
-    branches: [build-229-android]
+    branches: [build-230-android]
     paths:
       - '.github/workflows/build_apk.yml'
 
@@ -12,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-229-android'
+    if: github.ref == 'refs/heads/build-230-android'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -23,7 +24,6 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: zulu
-        
           java-version: '17'
 
       - name: Validate Android signing before build
@@ -53,6 +53,7 @@ jobs:
           test -s "$ks"
           echo "OK: Base64 decoded"
           sha256sum "$ks"
+
           echo "TEST 2: Keystore password"
           keytool -list \
             -keystore "$ks" \
@@ -100,15 +101,16 @@ jobs:
           echo "ALL SIGNING TESTS PASSED"
 
       - name: Setup Flutter
-
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+
       - name: Restore Android project
         run: |
           if [ ! -d android ]; then
             flutter create --platforms=android --project-name tvallstream --org com.example --no-pub .
           fi
+
       - name: Configure Android manifest
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'MANIFEST'
@@ -149,6 +151,7 @@ jobs:
               </queries>
           </manifest>
           MANIFEST
+
       - name: Prepare original icon and TV banner
         run: |
           python3 -m pip install Pillow
@@ -167,18 +170,23 @@ jobs:
           banner = Image.open('assets/tv_banner.png').convert('RGB')
           ImageOps.pad(banner, (320,180), color=(10,10,10), method=Image.Resampling.LANCZOS).save(folder / 'tv_banner.png')
           PY
+
       - name: Install dependencies
         run: flutter pub get
+
       - name: Generate translations
         run: flutter gen-l10n
+
       - name: Analyze active Dart files
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart
+
       - name: Build APK
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           flutter build apk --release --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+
       - name: Sign and verify APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -198,13 +206,14 @@ jobs:
           tools=$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -x "$tools"
           mkdir -p dist
-          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
-          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk
-          "$tools" verify --print-certs dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
+          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-230-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
+          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-230-ANDROID-TEST-01.apk
+          "$tools" verify --print-certs dist/TVAllstream-BUILD-230-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
+
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-229-ANDROID-TEST-01
-          path: dist/TVAllstream-BUILD-229-ANDROID-TEST-01.apk
+          name: TVAllstream-BUILD-230-ANDROID-TEST-01
+          path: dist/TVAllstream-BUILD-230-ANDROID-TEST-01.apk
           if-no-files-found: error
           retention-days: 7
