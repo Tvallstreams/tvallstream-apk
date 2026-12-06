@@ -59,7 +59,7 @@ class AccountPage extends StatelessWidget {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Nao foi possivel copiar.'),
+          content: Text('Não foi possível copiar.'),
         ),
       );
     }
@@ -86,7 +86,7 @@ class AccountPage extends StatelessWidget {
         const SizedBox(height: 12),
         SelectableText(
           value.isEmpty
-              ? 'Indisponivel'
+              ? 'Indisponível'
               : uppercase
                   ? value.toUpperCase()
                   : value,
@@ -161,11 +161,6 @@ class AccountPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final differentMac =
-        fixedMac.isNotEmpty &&
-        fixedMac.trim().toLowerCase() !=
-            mac.trim().toLowerCase();
-
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(
@@ -193,20 +188,6 @@ class AccountPage extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          actions: const [
-            Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: Text(
-                  'BUILD 228 WINDOWS',
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
         body: Focus(
           autofocus: true,
@@ -219,10 +200,11 @@ class AccountPage extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    const Icon(
-                      Icons.account_circle_outlined,
-                      color: gold,
-                      size: 70,
+                    Image.asset(
+                      'assets/images/logo.png',
+                      width: 110,
+                      height: 110,
+                      fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 12),
                     const Text(
@@ -235,7 +217,7 @@ class AccountPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'LICENCA ASSOCIADA',
+                      'APARELHO ATIVADO',
                       style: TextStyle(
                         color: Colors.greenAccent,
                         fontWeight: FontWeight.bold,
@@ -258,7 +240,7 @@ class AccountPage extends StatelessWidget {
                         children: [
                           _identifier(
                             context,
-                            title: 'MAC FIXO DO APARELHO',
+                            title: 'MAC DO APARELHO',
                             value: fixedMac,
                             buttonLabel: 'MAC',
                             uppercase: true,
@@ -268,54 +250,11 @@ class AccountPage extends StatelessWidget {
                             color: Colors.white24,
                           ),
                           const SizedBox(height: 18),
-                          _identifier(
-                            context,
-                            title: 'UUID DE AUTENTICACAO',
-                            value: deviceId,
-                            buttonLabel: 'UUID',
-                          ),
-                          const SizedBox(height: 18),
-                          const Divider(
-                            color: Colors.white24,
-                          ),
                           _infoRow(
                             Icons.calendar_month,
-                            'Validade da subscricao',
+                            'Validade da subscrição',
                             formattedExpiry,
                           ),
-                          _infoRow(
-                            Icons.desktop_windows,
-                            'Plataforma',
-                            'Windows',
-                          ),
-                          _infoRow(
-                            Icons.info_outline,
-                            'Versao',
-                            'BUILD 228',
-                          ),
-                          if (differentMac) ...[
-                            const Divider(
-                              color: Colors.white24,
-                            ),
-                            const SizedBox(height: 12),
-                            _identifier(
-                              context,
-                              title: 'MAC REGISTADO NA LICENCA',
-                              value: mac,
-                              buttonLabel: 'MAC ANTIGO',
-                              uppercase: true,
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Migracao do MAC pendente. '
-                              'Contacta o administrador.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.orangeAccent,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -327,7 +266,7 @@ class AccountPage extends StatelessWidget {
                             Navigator.maybePop(context),
                         icon: const Icon(Icons.home),
                         label: const Text(
-                          'VOLTAR A PAGINA PRINCIPAL',
+                          'VOLTAR À PÁGINA PRINCIPAL',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                           ),
