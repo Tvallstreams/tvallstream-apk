@@ -1,3 +1,4 @@
+
 {
   "@@locale": "nl",
   "liveTv": "Live-tv",
@@ -35,5 +36,7 @@
   "myAccount": "Mijn account",
   "copySuccess": "MAC gekopieerd",
   "exitConfirm": "App afsluiten?",
-  "sendMac": "Stuur de MAC naar de beheerder."
+  "sendMac": "Stuur de MAC naar de beheerder.",
+  "audioTrack": "Audio",
+  "subtitleTrack": "Ondertiteling"
 }
