@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 231 ANDROID
+// dashboard_page.dart - BUILD 232 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -95,7 +95,7 @@ class _DState extends State<DashboardPage> {
       if(mounted) _goBack();
     } finally { _checking = false; }
   }
-  @override void dispose(){ _licenseTimer?.cancel(); scrollCtrl.dispose(); categoryCtrl.dispose(); searchCtrl.dispose(); super.dispose(); }
+  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); searchCtrl.dispose(); super.dispose(); }
 
   Future<void> _loadTab(String t) async {
     if (!_authorized || _leaving || !mounted) return;
@@ -165,6 +165,9 @@ class _DState extends State<DashboardPage> {
   String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
+  final GlobalKey _zapTargetKey = GlobalKey();
+  final FocusNode _zapTargetFocus = FocusNode();
+  String? _zapFocusKey;
   bool _openingContent = false;
   DateTime _returnedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool get _backProtected => _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
@@ -179,14 +182,43 @@ class _DState extends State<DashboardPage> {
     } else if(tab=='vod'){
       await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
     } else {
-      await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
+      final channels = List<dynamic>.of(filtered);
+      final initial = channels.indexOf(it);
+      if (initial < 0) return;
+      final last = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => PlayerPage(
+        title: it['name'] ?? 'Canal', url: _urlLive(it),
+        urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live',
+        channelCount: channels.length, initialChannelIndex: initial,
+        channelAt: (index) {
+          final channel = channels[index];
+          return LiveChannel(title: (channel['name'] ?? 'Canal').toString(),
+            url: _urlLive(channel), urlAlt: _urlLive(channel, extension: 'm3u8'));
+        },
+      )));
+      if (mounted && !_leaving && last != null && last >= 0 && last < channels.length && last != initial) {
+        final target = filtered.indexOf(channels[last]);
+        if (target >= 0) {
+          setState(() { page = target ~/ pageSize; _zapFocusKey = itemKey(channels[last]); });
+          resetScroll();
+        }
+      }
     }
     } finally {
       _openingContent = false;
       _returnedAt = DateTime.now();
       if (mounted && !_leaving && ModalRoute.of(context)?.isCurrent == true) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_leaving && ModalRoute.of(context)?.isCurrent == true && previousFocus?.context != null && previousFocus!.canRequestFocus) {
+          if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
+          if (_zapFocusKey != null) {
+            _zapFocusKey = null;
+            final ctx = _zapTargetKey.currentContext;
+            if (ctx != null) {
+              _zapTargetFocus.requestFocus();
+              Scrollable.ensureVisible(ctx);
+            }
+            return;
+          }
+          if (previousFocus?.context != null && previousFocus!.canRequestFocus) {
             previousFocus.requestFocus();
           }
         });
@@ -260,7 +292,7 @@ class _DState extends State<DashboardPage> {
             Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(l.error, style: const TextStyle(color: Colors.orangeAccent))),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
-              controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: visible.length,
+              controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
               itemBuilder: (context, i) {
                 final item = visible[i];
@@ -268,7 +300,7 @@ class _DState extends State<DashboardPage> {
                 final name = (item['name'] ?? '').toString();
                 return Card(color: const Color(0xFF1E1E1E), child: Column(children: [
                   Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
-                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
+                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(key: _zapFocusKey == itemKey(item) ? _zapTargetKey : null, focusNode: _zapFocusKey == itemKey(item) ? _zapTargetFocus : null, onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
                     Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
                     Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                   ])))),
