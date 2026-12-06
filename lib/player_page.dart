@@ -1,6 +1,7 @@
-// player_page.dart - BUILD 227 WINDOWS
+// player_page.dart - BUILD 228 WINDOWS
 
 import 'dart:async';
+import 'l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -55,6 +56,10 @@ class _PState extends State<PlayerPage> {
   }
 
   String _safeError(Object error) {
+    if (error is StateError) {
+      final code = error.message.toString();
+      if (RegExp(r'^(HTTP [45][0-9]{2}|TIMEOUT|TLS|DECODER|CONNECTION|VIDEO)$').hasMatch(code)) return code;
+    }
     final message = error.toString().toLowerCase();
 
     final status = RegExp(
@@ -67,26 +72,26 @@ class _PState extends State<PlayerPage> {
 
     if (message.contains('timeout') ||
         message.contains('timed out')) {
-      return 'Tempo de espera excedido';
+      return 'TIMEOUT';
     }
 
     if (message.contains('ssl') ||
         message.contains('certificate') ||
         message.contains('tls')) {
-      return 'Erro TLS/certificado';
+      return 'TLS';
     }
 
     if (message.contains('decoder') ||
         message.contains('codec')) {
-      return 'Erro de descodificacao';
+      return 'DECODER';
     }
 
     if (message.contains('connection') ||
         message.contains('socket')) {
-      return 'Erro de ligacao';
+      return 'CONNECTION';
     }
 
-    return 'Erro do motor de video';
+    return 'VIDEO';
   }
 
   Future<void> _releasePlayer() async {
@@ -283,7 +288,7 @@ class _PState extends State<PlayerPage> {
       failed = true;
 
       playbackError = errors.isEmpty
-          ? 'Endereco invalido'
+          ? 'INVALID_URL'
           : errors.join(' | ');
     });
   }
@@ -304,7 +309,7 @@ class _PState extends State<PlayerPage> {
 
       setState(() {
         failed = true;
-        playbackError = 'Erro de reproducao';
+        playbackError = 'PLAYBACK';
       });
     }
   }
@@ -430,6 +435,7 @@ class _PState extends State<PlayerPage> {
   @override
   Widget build(BuildContext context) {
     final vc = controller;
+    final l = AppLocalizations.of(context);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -459,9 +465,9 @@ class _PState extends State<PlayerPage> {
                         color: gold,
                       ),
                       const SizedBox(height: 16),
-                      const Text(
-                        'A ligar...',
-                        style: TextStyle(
+                      Text(
+                        l.loading,
+                        style: const TextStyle(
                           color: Colors.white,
                         ),
                       ),
@@ -469,9 +475,9 @@ class _PState extends State<PlayerPage> {
                       TextButton(
                         onPressed: () =>
                             Navigator.pop(context),
-                        child: const Text(
-                          'VOLTAR',
-                          style: TextStyle(color: gold),
+                        child: Text(
+                          l.back.toUpperCase(),
+                          style: const TextStyle(color: gold),
                         ),
                       ),
                     ],
@@ -489,6 +495,7 @@ class _PState extends State<PlayerPage> {
   }
 
   Widget _errorScreen() {
+    final l = AppLocalizations.of(context);
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -510,8 +517,8 @@ class _PState extends State<PlayerPage> {
           const SizedBox(height: 16),
           Text(
             playbackError.isEmpty
-                ? 'Nao foi possivel reproduzir este conteudo.'
-                : playbackError,
+                ? l.error
+                : '${l.error}: $playbackError',
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.redAccent,
@@ -524,14 +531,14 @@ class _PState extends State<PlayerPage> {
               backgroundColor: gold,
               foregroundColor: Colors.black,
             ),
-            child: const Text('TENTAR DE NOVO'),
+            child: Text(l.retry.toUpperCase()),
           ),
           const SizedBox(height: 12),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'VOLTAR',
-              style: TextStyle(color: Colors.white),
+            child: Text(
+              l.back.toUpperCase(),
+              style: const TextStyle(color: Colors.white),
             ),
           ),
         ],
@@ -540,6 +547,7 @@ class _PState extends State<PlayerPage> {
   }
 
   Widget _videoControls() {
+    final l = AppLocalizations.of(context);
     final max = duration.inMilliseconds > 0
         ? duration.inMilliseconds.toDouble()
         : 1.0;
@@ -582,7 +590,7 @@ class _PState extends State<PlayerPage> {
                     ),
                   ),
                   Text(
-                    widget.type.toUpperCase(),
+                    (isLive ? l.liveTv : widget.type == 'vod' ? l.movies : l.series).toUpperCase(),
                     style: const TextStyle(
                       color: gold,
                     ),
@@ -618,7 +626,7 @@ class _PState extends State<PlayerPage> {
                   Row(
                     children: [
                       IconButton(
-                        tooltip: 'Play / Pause',
+                        tooltip: playing ? l.pause : l.play,
                         onPressed: _togglePlay,
                         icon: Icon(
                           playing
@@ -631,7 +639,7 @@ class _PState extends State<PlayerPage> {
 
                       if (!isLive)
                         IconButton(
-                          tooltip: 'Recuar 10 segundos',
+                          tooltip: '−10 s',
                           onPressed: () => _seek(-10),
                           icon: const Icon(
                             Icons.replay_10,
@@ -641,7 +649,7 @@ class _PState extends State<PlayerPage> {
 
                       if (!isLive)
                         IconButton(
-                          tooltip: 'Avancar 10 segundos',
+                          tooltip: '+10 s',
                           onPressed: () => _seek(10),
                           icon: const Icon(
                             Icons.forward_10,
@@ -660,7 +668,7 @@ class _PState extends State<PlayerPage> {
 
                       Text(
                         isLive
-                            ? 'LIVE'
+                            ? l.liveTv.toUpperCase()
                             : _format(duration),
                         style: const TextStyle(
                           color: gold,
@@ -670,7 +678,7 @@ class _PState extends State<PlayerPage> {
                       const Spacer(),
 
                       IconButton(
-                        tooltip: 'Recarregar',
+                        tooltip: l.reload,
                         onPressed: _start,
                         icon: const Icon(
                           Icons.refresh,
@@ -685,18 +693,16 @@ class _PState extends State<PlayerPage> {
                           backgroundColor: gold,
                           foregroundColor: Colors.black,
                         ),
-                        child: const Text('VOLTAR'),
+                        child: Text(l.back.toUpperCase()),
                       ),
                     ],
                   ),
 
                   const SizedBox(height: 6),
 
-                  const Text(
-                    'OK / ESPACO: PLAY-PAUSA  |  '
-                    'SETAS: CONTROLOS  |  '
-                    'ESC: VOLTAR',
-                    style: TextStyle(
+                  Text(
+                    'OK / Space: ${l.play} / ${l.pause}  |  ESC: ${l.back}',
+                    style: const TextStyle(
                       color: Colors.grey,
                       fontSize: 11,
                     ),
