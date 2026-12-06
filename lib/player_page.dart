@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 230 ANDROID
+// player_page.dart - BUILD 231 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -44,6 +44,79 @@ class _PState extends State<PlayerPage> {
   bool playing = false;
   double volume = 70;
   bool immersive = true;
+  Timer? _controlsTimer;
+  bool _dialogOpen = false;
+  bool _leaving = false;
+
+  void _armControls() {
+    _controlsTimer?.cancel();
+    if (!showControls || loading || failed || !playing || _dialogOpen || _leaving) return;
+    _controlsTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || _dialogOpen || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
+      focusNode.requestFocus();
+      setState(() => showControls = false);
+    });
+  }
+
+  Future<void> _leave() async {
+    if (_leaving) return;
+    _leaving = true;
+    _controlsTimer?.cancel();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _chooseTrack(bool audio) async {
+    final p = player;
+    if (p == null || _dialogOpen) return;
+    _dialogOpen = true;
+    _controlsTimer?.cancel();
+    try {
+      final List<dynamic> tracks = audio ? p.state.tracks.audio : p.state.tracks.subtitle;
+      await showDialog<void>(context: context, builder: (ctx) => SimpleDialog(
+        title: Text(audio ? 'Audio / Áudio' : 'Subtitles / Legendas'),
+        children: [
+          for (final track in tracks)
+            SimpleDialogOption(
+              onPressed: () async {
+                try {
+                  if (audio && track is AudioTrack) await p.setAudioTrack(track);
+                  if (!audio && track is SubtitleTrack) await p.setSubtitleTrack(track);
+                } catch (_) {}
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: Text([track.title, track.language, track.id].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
+            ),
+          SimpleDialogOption(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK / Back')),
+        ],
+      ));
+    } finally {
+      _dialogOpen = false;
+      if (mounted) { _focusPlay(); _armControls(); }
+    }
+  }
+
+  Future<void> _volumeDialog() async {
+    if (_dialogOpen) return;
+    _dialogOpen = true;
+    _controlsTimer?.cancel();
+    try {
+      await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(AppLocalizations.of(context).volume),
+          content: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(autofocus: true, style: _remoteStyle, onPressed: () async { await _setVolume((volume - 5).clamp(0.0, 100.0).toDouble()); if (ctx.mounted) refresh(() {}); }, icon: const Icon(Icons.remove)),
+            Text('${volume.round()}%'),
+            IconButton(style: _remoteStyle, onPressed: () async { await _setVolume((volume + 5).clamp(0.0, 100.0).toDouble()); if (ctx.mounted) refresh(() {}); }, icon: const Icon(Icons.add)),
+          ]),
+          actions: [TextButton(style: _remoteStyle, onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      ));
+    } finally {
+      _dialogOpen = false;
+      if (mounted) { _focusPlay(); _armControls(); }
+    }
+  }
+
 
   Future<void> _setVolume(double value) async {
     final p = player;
@@ -76,6 +149,7 @@ class _PState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_observeKey);
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     _start();
   }
@@ -140,6 +214,7 @@ class _PState extends State<PlayerPage> {
   }
 
   Future<void> _start() async {
+    _controlsTimer?.cancel();
     final attempt = ++generation;
 
     if (!mounted) return;
@@ -204,6 +279,7 @@ class _PState extends State<PlayerPage> {
             setState(() {
               playing = value;
             });
+            _armControls();
           }),
         );
 
@@ -288,6 +364,7 @@ class _PState extends State<PlayerPage> {
           failed = false;
         });
         _focusPlay();
+        _armControls();
 
         return;
       } catch (error) {
@@ -387,6 +464,11 @@ class _PState extends State<PlayerPage> {
     }
   }
 
+  bool _observeKey(KeyEvent event) {
+    if (mounted && ModalRoute.of(context)?.isCurrent == true && (event is KeyDownEvent || event is KeyRepeatEvent)) _armControls();
+    return false;
+  }
+
   KeyEventResult _onKey(
     FocusNode node,
     KeyEvent event,
@@ -396,10 +478,11 @@ class _PState extends State<PlayerPage> {
     }
 
     final key = event.logicalKey;
+    _armControls();
 
     if (key == LogicalKeyboardKey.goBack ||
         key == LogicalKeyboardKey.escape) {
-      Navigator.pop(context);
+      unawaited(_leave());
       return KeyEventResult.handled;
     }
 
@@ -410,6 +493,7 @@ class _PState extends State<PlayerPage> {
     if (!showControls && !loading && !failed) {
       setState(() => showControls = true);
       _focusPlay();
+      _armControls();
       return KeyEventResult.handled;
     }
     if (focusNode.hasPrimaryFocus && !loading) {
@@ -461,6 +545,8 @@ class _PState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_observeKey);
+    _controlsTimer?.cancel();
     generation++;
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     focusNode.dispose();
@@ -477,7 +563,7 @@ class _PState extends State<PlayerPage> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Shortcuts(
+      body: Listener(onPointerDown: (_) => _armControls(), child: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
@@ -519,7 +605,7 @@ class _PState extends State<PlayerPage> {
                       const SizedBox(height: 20),
                       TextButton(
                         onPressed: () =>
-                            Navigator.pop(context),
+                            _leave(),
                         child: Text(
                           l.back.toUpperCase(),
                           style: const TextStyle(color: gold),
@@ -535,7 +621,7 @@ class _PState extends State<PlayerPage> {
               _videoControls(),
           ],
         ),
-      ))),
+      )))),
     );
   }
 
@@ -579,7 +665,7 @@ class _PState extends State<PlayerPage> {
           ),
           const SizedBox(height: 12),
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => _leave(),
             child: Text(
               l.back.toUpperCase(),
               style: const TextStyle(color: Colors.white),
@@ -612,7 +698,9 @@ class _PState extends State<PlayerPage> {
             });
             if (showControls) {
               _focusPlay();
+              _armControls();
             } else {
+              _controlsTimer?.cancel();
               focusNode.requestFocus();
             }
           },
@@ -628,7 +716,7 @@ class _PState extends State<PlayerPage> {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
               child: Row(
                 children: [
-                  IconButton(style: _remoteStyle, tooltip: l.back, onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back)),
+                  IconButton(style: _remoteStyle, tooltip: l.back, onPressed: () => _leave(), icon: const Icon(Icons.arrow_back)),
                   Expanded(
                     child: Text(
                       widget.title,
@@ -662,15 +750,7 @@ class _PState extends State<PlayerPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!isLive)
-                    Slider(
-                      value: current,
-                      min: 0,
-                      max: max,
-                      activeColor: gold,
-                      inactiveColor: Colors.white24,
-                      divisions: duration.inSeconds > 0 ? (duration.inSeconds ~/ 10).clamp(1, 10000).toInt() : null,
-                      onChanged: duration > Duration.zero ? _seekTo : null,
-                    ),
+                    LinearProgressIndicator(value: current / max, color: gold, backgroundColor: Colors.white24),
 
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -737,14 +817,15 @@ class _PState extends State<PlayerPage> {
 
                       IconButton(style: _remoteStyle, 
                         tooltip: l.volume,
-                        onPressed: () => _setVolume(volume == 0 ? 70 : 0),
+                        onPressed: _volumeDialog,
                         icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up),
                       ),
-                      SizedBox(width: 110, child: Slider(value: volume, min: 0, max: 100, divisions: 20, activeColor: gold, onChanged: _setVolume)),
+                      IconButton(style: _remoteStyle, tooltip: 'Audio / Áudio', onPressed: () => _chooseTrack(true), icon: const Icon(Icons.audiotrack)),
+                       IconButton(style: _remoteStyle, tooltip: 'Subtitles / Legendas', onPressed: () => _chooseTrack(false), icon: const Icon(Icons.subtitles)),
                       IconButton(style: _remoteStyle, tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen)),
                       ElevatedButton(
                         onPressed: () =>
-                            Navigator.pop(context),
+                            _leave(),
                         style: _remoteStyle,
                         child: Text(l.back.toUpperCase()),
                       ),
