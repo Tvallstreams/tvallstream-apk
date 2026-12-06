@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'l10n/app_localizations.dart';
 import 'welcome_page.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -19,8 +21,32 @@ class DashboardPage extends StatefulWidget {
 
 class _DState extends State<DashboardPage> {
   String tab='live'; List allItems=[]; List categories=[]; String selCat='all'; bool loading=true;
-  int focusArea=2; int tabIndex=0; int catIndex=0; int gridIndex=0;
-  final FocusNode screenFocus=FocusNode(); final ScrollController scrollCtrl=ScrollController();
+  int page = 0;
+  static const pageSize = 25;
+  String query = '';
+  final searchCtrl = TextEditingController();
+  final categoryCtrl = ScrollController();
+  final Set<String> favorites = {};
+  String get favoriteStorage => 'favorites_v1_${Supabase.instance.client.auth.currentUser?.id}_${widget.mac}';
+  String itemKey(dynamic item) => '$tab:${item['stream_id'] ?? item['series_id'] ?? item['id']}';
+  Future<void> loadFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => favorites.addAll(prefs.getStringList(favoriteStorage) ?? []));
+    } catch (_) { /* Local preferences unavailable. */ }
+  }
+  Future<void> toggleFavorite(dynamic item) async {
+    final key = itemKey(item);
+    setState(() { if (!favorites.remove(key)) favorites.add(key); });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(favoriteStorage, favorites.toList());
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+    }
+  }
+  final ScrollController scrollCtrl=ScrollController();
 
   Map<String,String> get apiHeaders => {'User-Agent':'Mozilla/5.0','Accept':'application/json'};
   String get dnsPanel{ var d=widget.dnsUrl.trim(); if(d.endsWith('/')) d=d.substring(0,d.length-1); if(!d.startsWith('http')) d='https://$d'; return d; }
@@ -37,10 +63,10 @@ class _DState extends State<DashboardPage> {
   @override void initState(){
     super.initState();
     tab = tabNames.contains(widget.initialSection) ? widget.initialSection : 'live';
-    tabIndex = tabNames.indexOf(tab);
+    loadFavorites();
     _start();
     _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
-    WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) screenFocus.requestFocus(); });
+
   }
   Future<void> _start() async {
     await _checkLicense();
@@ -69,21 +95,7 @@ class _DState extends State<DashboardPage> {
       if(mounted) _goBack();
     } finally { _checking = false; }
   }
-  @override void dispose(){ _licenseTimer?.cancel(); screenFocus.dispose(); scrollCtrl.dispose(); super.dispose(); }
-
-  void _ensureVisible(){
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(!scrollCtrl.hasClients) return;
-      const cols=6; final row = gridIndex ~/ cols; const double itemHeight = 440;
-      final double offset = row * itemHeight; final double viewH = scrollCtrl.position.viewportDimension; final double current = scrollCtrl.offset;
-      double target = current;
-      if(offset < current) target = offset;
-      else if(offset + itemHeight > current + viewH) target = offset + itemHeight - viewH + 20;
-      else return;
-      if(target<0) target=0; if(target>scrollCtrl.position.maxScrollExtent) target=scrollCtrl.position.maxScrollExtent;
-      scrollCtrl.animateTo(target, duration: const Duration(milliseconds:250), curve: Curves.easeOut);
-    });
-  }
+  @override void dispose(){ _licenseTimer?.cancel(); scrollCtrl.dispose(); categoryCtrl.dispose(); searchCtrl.dispose(); super.dispose(); }
 
   Future<void> _loadTab(String t) async {
     if (!_authorized || _leaving || !mounted) return;
@@ -95,8 +107,8 @@ class _DState extends State<DashboardPage> {
       setState(() { loading = false; loadError = message; });
     }
     setState(() {
-      tab = t; tabIndex = tabNames.indexOf(t); loading = true;
-      selCat = 'all'; catIndex = 0; gridIndex = 0; focusArea = 2;
+      tab = t; loading = true;
+      selCat = 'all'; page = 0; query = ''; searchCtrl.clear();
       allItems = []; categories = []; loadError = '';
     });
     try {
@@ -143,8 +155,12 @@ class _DState extends State<DashboardPage> {
       catch (_) { fail('$stage: erro inesperado'); }
   }
 
-  List get filtered{ if(selCat=='all') return allItems; return allItems.where((e)=> (e['category_id']??'').toString()==selCat).toList(); }
-  List get catList=> ['all', ...categories.map((c)=> c['category_id'].toString())];
+  List get filtered => allItems.where((e) {
+    final categoryMatches = selCat == 'all' || (selCat == 'favorites' ? favorites.contains(itemKey(e)) : (e['category_id'] ?? '').toString() == selCat);
+    return categoryMatches && (e['name'] ?? '').toString().toLowerCase().contains(query.toLowerCase());
+  }).toList();
+  void resetScroll() { if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0); }
+  void selectCategory(String id) { setState(() { selCat = id; page = 0; }); resetScroll(); }
   String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
@@ -179,66 +195,71 @@ class _DState extends State<DashboardPage> {
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
   }
 
-  KeyEventResult _onKey(FocusNode n, KeyEvent e){
-    if(e is! KeyDownEvent) return KeyEventResult.ignored;
-    final items=filtered; const cols=6;
-    if(e.logicalKey==LogicalKeyboardKey.goBack||e.logicalKey==LogicalKeyboardKey.escape){
-      _returnHome(); return KeyEventResult.handled;
-    }
-    if(e.logicalKey==LogicalKeyboardKey.arrowUp){
-      if(focusArea==2){ if(gridIndex<cols) setState(()=> focusArea=0); else { setState(()=> gridIndex-=cols); _ensureVisible(); } }
-      else if(focusArea==1) setState(()=> focusArea=0);
-      return KeyEventResult.handled;
-    }
-    if(e.logicalKey==LogicalKeyboardKey.arrowDown){
-      if(focusArea==0) setState(()=> focusArea=1);
-      else if(focusArea==1) setState(()=> focusArea=2);
-      else if(focusArea==2&&gridIndex+cols<items.length){ setState(()=> gridIndex+=cols); _ensureVisible(); }
-      return KeyEventResult.handled;
-    }
-    if(e.logicalKey==LogicalKeyboardKey.arrowLeft){
-      if(focusArea==0&&tabIndex>0) setState(()=> tabIndex--);
-      else if(focusArea==1&&catIndex>0) setState(()=> catIndex--);
-      else if(focusArea==2&&gridIndex>0){ setState(()=> gridIndex--); _ensureVisible(); }
-      else if(focusArea==2&&gridIndex==0) setState(()=> focusArea=0);
-      return KeyEventResult.handled;
-    }
-    if(e.logicalKey==LogicalKeyboardKey.arrowRight){
-      if(focusArea==0&&tabIndex<2) setState(()=> tabIndex++);
-      else if(focusArea==1&&catIndex<catList.length-1) setState(()=> catIndex++);
-      else if(focusArea==2&&gridIndex<items.length-1){ setState(()=> gridIndex++); _ensureVisible(); }
-      return KeyEventResult.handled;
-    }
-    if(e.logicalKey==LogicalKeyboardKey.select||e.logicalKey==LogicalKeyboardKey.enter||e.logicalKey==LogicalKeyboardKey.gameButtonA){
-      if(focusArea==0) _loadTab(tabNames[tabIndex]);
-      else if(focusArea==1){ setState((){ selCat=catList[catIndex]; gridIndex=0; focusArea=2; }); _ensureVisible(); }
-      else if(items.isNotEmpty&&gridIndex<items.length) _open(items[gridIndex]);
-      else if(!loading && items.isEmpty) _loadTab(tab);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+  static const gold = Color(0xFFFFD700);
+  @override Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final items = filtered;
+    final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
+    final current = page.clamp(0, pages - 1).toInt();
+    final visible = items.skip(current * pageSize).take(pageSize).toList();
+    final allLabel = tab == 'live' ? l.allChannels : tab == 'vod' ? l.allMovies : l.allSeries;
+    final section = tab == 'live' ? l.liveTv : tab == 'vod' ? l.movies : l.series;
+    return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _returnHome(); }, child: Scaffold(
+      backgroundColor: const Color(0xFF0A0A0A),
+      body: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _returnHome,
+        const SingleActivator(LogicalKeyboardKey.goBack): _returnHome,
+      }, child: Shortcuts(shortcuts: <ShortcutActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
+      }, child: FocusTraversalGroup(child: Column(children: [
+        Padding(padding: const EdgeInsets.all(8), child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          TextButton.icon(autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
+          TextButton.icon(onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
+          SizedBox(width: 240, child: TextField(controller: searchCtrl, decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true), onChanged: (v) { setState(() { query = v; page = 0; }); resetScroll(); })),
+          for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
+            ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
+        ])),
+        Expanded(child: Row(children: [
+          SizedBox(width: 250, child: ColoredBox(color: const Color(0xFF211D12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: const EdgeInsets.all(16), child: Text(l.categories.toUpperCase(), style: const TextStyle(color: gold, fontWeight: FontWeight.bold))),
+            Expanded(child: Scrollbar(controller: categoryCtrl, thumbVisibility: true, child: ListView(controller: categoryCtrl, children: [
+              categoryTile('favorites', l.favorites, icon: Icons.star), categoryTile('all', allLabel),
+              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
+            ]))),
+          ]))),
+          Expanded(child: Column(children: [
+            Padding(padding: const EdgeInsets.all(10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
+            if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(l.error, style: const TextStyle(color: Colors.orangeAccent))),
+            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
+              controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: visible.length,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: tab == 'live' ? 160 : 235, crossAxisSpacing: 10, mainAxisSpacing: 10),
+              itemBuilder: (context, i) {
+                final item = visible[i];
+                final image = (item['stream_icon'] ?? item['cover'] ?? '').toString();
+                final name = (item['name'] ?? '').toString();
+                return Card(color: const Color(0xFF1E1E1E), child: Column(children: [
+                  Align(alignment: Alignment.topRight, child: IconButton(tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border, color: gold))),
+                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(onPressed: () => _open(item), style: ButtonStyle(foregroundColor: WidgetStatePropertyAll(gold), backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) ? const Color(0xFF665522) : Colors.transparent)), child: Column(children: [
+                    Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
+                    Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                  ])))),
+                ]));
+              },
+            ))),
+            Padding(padding: const EdgeInsets.all(8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              OutlinedButton(onPressed: current > 0 ? () { setState(() => page = current - 1); resetScroll(); } : null, child: Text(l.previous)),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('${current + 1} / $pages')),
+              OutlinedButton(onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
+            ])),
+          ])),
+        ])),
+      ]))))));
   }
-
-  @override Widget build(BuildContext context){
-    final items=filtered;
-    if(gridIndex>=items.length&&items.isNotEmpty) gridIndex=0;
-    return PopScope(canPop: false, onPopInvoked: (didPop){ if(!didPop) _returnHome(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), body: Focus(focusNode: screenFocus, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-      Container(color: const Color(0xFFFFD700), padding: const EdgeInsets.symmetric(horizontal:12, vertical:8), child: Row(children:[ TextButton.icon(onPressed: _returnHome, icon: const Icon(Icons.arrow_back, color: Colors.black), label: const Text('HOME', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold))), const SizedBox(width: 8), const Text('TvAllStream', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), const Spacer(), Text('BUILD 228 WINDOWS', style: const TextStyle(color: Colors.black, fontSize:9)), const SizedBox(width:8), Text('Exp ${widget.expireDate}', style: const TextStyle(color: Colors.black, fontSize:9))])),
-      Container(color: focusArea==0? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), padding: const EdgeInsets.all(6), child: Row(children:[ _tabBtn(0,'live','LIVE ${tab=='live'?'(${allItems.length})':''}'), _tabBtn(1,'vod','FILMES'), _tabBtn(2,'series','SERIES'), const Spacer(), const Text('▲ CIMA=ABAS', style: TextStyle(color: Colors.yellow, fontSize:11, fontWeight: FontWeight.bold))])),
-      Container(color: focusArea==1? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), height:42, child: ListView(scrollDirection: Axis.horizontal, children:[ _catChip(0,'all','TODAS'), ...List.generate(categories.length, (i)=> _catChip(i+1, categories[i]['category_id'].toString(), (categories[i]['category_name']??'').toString()))])),
-      Expanded(child: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700))) : items.isEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(loadError.isEmpty ? 'Sem conteudo' : loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize:18, fontWeight: FontWeight.bold)), const SizedBox(height:12), ElevatedButton(onPressed:()=> _loadTab(tab), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700)), child: const Text('TENTAR DE NOVO', style: TextStyle(color: Colors.black))) ])) : GridView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(10), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:6, childAspectRatio:0.72, crossAxisSpacing:8, mainAxisSpacing:10), itemCount: items.length, itemBuilder:(ctx,i){
-        final it=items[i]; final icon=(it['stream_icon']??it['cover']??'').toString(); final has=icon.isNotEmpty&&icon.startsWith('http')&&!icon.toLowerCase().contains('lux'); final focused=focusArea==2&&i==gridIndex;
-        return InkWell(onTap:(){ setState((){ focusArea=2; gridIndex=i; }); _ensureVisible(); _open(it); }, child: Container(decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?4:1)), child: Column(children:[
-          Expanded(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), child: Container(color: Colors.black, child: has? Image.network(icon, fit: BoxFit.contain, width: double.infinity, errorBuilder:(_,__,___)=> _fb(it)): _fb(it)))),
-          Padding(padding: const EdgeInsets.all(4), child: Text(it['name']??'', maxLines:2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontSize:10, fontWeight: focused? FontWeight.bold: FontWeight.normal))),
-        ])));
-      })),
-      Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.symmetric(horizontal:12, vertical:6), child: Row(children:[ Text('Item ${items.isEmpty?0:gridIndex+1} de ${items.length}', style: const TextStyle(color: Color(0xFFFFD700), fontSize:10, fontWeight: FontWeight.bold)), const Spacer(), const Text('▼ DESCE PARA VER MAIS', style: TextStyle(color: Colors.grey, fontSize:10))])),
-    ])))); 
-  }
-  Widget _fb(dynamic it){ final n=(it['name']??'?').toString(); final l=n.trim().isNotEmpty? n.trim()[0].toUpperCase():'?'; return Container(color: const Color(0xFF2A2A2A), child: Center(child: Text(l, style: const TextStyle(color: Color(0xFFFFD700), fontSize:26, fontWeight: FontWeight.bold)))); }
-  Widget _tabBtn(int idx,String id,String label){ final sel=tab==id; final focused=focusArea==0&&tabIndex==idx; return Padding(padding: const EdgeInsets.symmetric(horizontal:3), child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: sel? const Color(0xFFFFD700): (focused? Colors.white: Colors.grey[800]), padding: const EdgeInsets.symmetric(horizontal:18, vertical:10), side: focused? const BorderSide(color: Colors.white, width:4): BorderSide.none), onPressed:(){ setState(()=> tabIndex=idx); _loadTab(id); }, child: Text(label, style: TextStyle(color: sel? Colors.black: (focused? Colors.black: Colors.white), fontWeight: FontWeight.bold, fontSize:13)))); }
-  Widget _catChip(int idx,String id,String label){ final sel=selCat==id; final focused=focusArea==1&&catIndex==idx; return Padding(padding: const EdgeInsets.symmetric(horizontal:3), child: ChoiceChip(label: Text(label, style: TextStyle(color: sel? Colors.black: (focused? Colors.black: Colors.white), fontSize:11)), selected:sel, selectedColor: const Color(0xFFFFD700), backgroundColor: focused? Colors.white: const Color(0xFF2A2A2A), side: focused? const BorderSide(color: Colors.white, width:3): BorderSide.none, onSelected:(_)=> setState((){ selCat=id; catIndex=idx; gridIndex=0; focusArea=2; }))); }
+  Widget categoryTile(String id, String label, {IconData? icon}) => ListTile(
+    selected: selCat == id, selectedTileColor: const Color(0xFF665522), selectedColor: gold,
+    leading: icon == null ? null : Icon(icon, color: gold), title: Text(label), onTap: () => selectCategory(id),
+  );
 }
 
 class SeriesPage extends StatefulWidget{
@@ -277,18 +298,19 @@ class _SState extends State<SeriesPage>{
     Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, type: 'series')));
   }
   @override Widget build(BuildContext context){
+    final l = AppLocalizations.of(context);
     return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
       body: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
-      : err.isNotEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text('Erro: $err', style: const TextStyle(color: Colors.red)), const SizedBox(height:12), ElevatedButton(onPressed:()=> Navigator.pop(context), child: const Text('VOLTAR')) ]))
-      : episodes.isEmpty? const Center(child: Text('Sem episodios', style: TextStyle(color: Colors.white)))
+      : err.isNotEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(l.error, style: const TextStyle(color: Colors.red)), const SizedBox(height:12), ElevatedButton(onPressed:()=> Navigator.pop(context), child: Text(l.back)) ]))
+      : episodes.isEmpty? const Center(child: Text('0', style: TextStyle(color: Colors.white)))
       : Focus(focusNode: focusNode, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-          Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Row(children:[ Text('${episodes.length} episodios - Episodio ${focusIdx+1} de ${episodes.length}', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold)), const Spacer(), const Text('▲▼ NAVEGA • OK ABRE • BACK VOLTA', style: TextStyle(color: Colors.grey, fontSize:10))])),
+          Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Row(children:[ Text('${focusIdx+1} / ${episodes.length}', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold))])),
           Expanded(child: ListView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: episodes.length, itemBuilder:(ctx,i){
             final ep = episodes[i]; final ext = (ep['container_extension'] ?? 'mkv').toString(); final focused = i==focusIdx;
             return InkWell(onTap:(){ setState(()=> focusIdx=i); _openEpisode(ep); }, child: Container(margin: const EdgeInsets.only(bottom:8), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: focused? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?3:1)), child: Row(children:[
               Container(width:48, height:48, decoration: BoxDecoration(color: focused? const Color(0xFFFFD700): Colors.grey[800], borderRadius: BorderRadius.circular(24)), child: Center(child: Text('${ep['episode_num']}', style: TextStyle(color: focused? Colors.black: Colors.white, fontWeight: FontWeight.bold, fontSize:16)))),
               const SizedBox(width:12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text('T${ep['season']} E${ep['episode_num']} - ${ep['title'] ?? 'Episodio ${ep['episode_num']}'}', style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontWeight: FontWeight.bold)), Text('Temporada ${ep['season']} | $ext', style: const TextStyle(color: Colors.grey, fontSize:11))])),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text('T${ep['season']} E${ep['episode_num']} - ${ep['title'] ?? '${ep['episode_num']}'}', style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontWeight: FontWeight.bold)), Text('S${ep['season']} | $ext', style: const TextStyle(color: Colors.grey, fontSize:11))])),
               const Icon(Icons.play_circle, color: Color(0xFFFFD700), size:32),
             ])));
           })),
@@ -296,4 +318,3 @@ class _SState extends State<SeriesPage>{
     );
   }
 }
-
