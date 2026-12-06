@@ -1,9 +1,10 @@
 // main.dart - BUILD 229 ANDROID
 // Android, Android TV and Fire Stick
-// Multilingual support
+// Multilingual support and landscape orientation
 
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -23,11 +24,16 @@ Future<void> main() async {
   );
 
   try {
-    await languageController.load();
-
     if (Platform.isAndroid) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+
       MediaKit.ensureInitialized();
     }
+
+    await languageController.load();
 
     if (supabaseKey.isEmpty) {
       throw StateError('Configuracao em falta');
