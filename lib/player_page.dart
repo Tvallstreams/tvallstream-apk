@@ -73,7 +73,7 @@ class _PState extends State<PlayerPage> {
     try {
       final List<dynamic> tracks = audio ? p.state.tracks.audio : p.state.tracks.subtitle;
       await showDialog<void>(context: context, builder: (ctx) => SimpleDialog(
-        title: Text(audio ? 'Audio / Áudio' : 'Subtitles / Legendas'),
+        title: Text(audio ? AppLocalizations.of(ctx).audioTrack : AppLocalizations.of(ctx).subtitleTrack),
         children: [
           for (final track in tracks)
             SimpleDialogOption(
@@ -86,7 +86,7 @@ class _PState extends State<PlayerPage> {
               },
               child: Text([track.title, track.language, track.id].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
             ),
-          SimpleDialogOption(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK / Back')),
+          SimpleDialogOption(onPressed: () => Navigator.of(ctx).pop(), child: Text(AppLocalizations.of(ctx).back)),
         ],
       ));
     } finally {
@@ -820,8 +820,8 @@ class _PState extends State<PlayerPage> {
                         onPressed: _volumeDialog,
                         icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up),
                       ),
-                      IconButton(style: _remoteStyle, tooltip: 'Audio / Áudio', onPressed: () => _chooseTrack(true), icon: const Icon(Icons.audiotrack)),
-                       IconButton(style: _remoteStyle, tooltip: 'Subtitles / Legendas', onPressed: () => _chooseTrack(false), icon: const Icon(Icons.subtitles)),
+                      IconButton(style: _remoteStyle, tooltip: l.audioTrack, onPressed: () => _chooseTrack(true), icon: const Icon(Icons.audiotrack)),
+                       IconButton(style: _remoteStyle, tooltip: l.subtitleTrack, onPressed: () => _chooseTrack(false), icon: const Icon(Icons.subtitles)),
                       IconButton(style: _remoteStyle, tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen)),
                       ElevatedButton(
                         onPressed: () =>
