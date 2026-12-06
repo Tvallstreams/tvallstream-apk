@@ -1,341 +1,761 @@
-// dashboard_page.dart - BUILD 230 ANDROID
-import 'dart:convert';
+// player_page.dart - BUILD 230 ANDROID
+
 import 'dart:async';
-import 'dart:io';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
-import 'player_page.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'l10n/app_localizations.dart';
-import 'welcome_page.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
-class DashboardPage extends StatefulWidget {
-  final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
-  final String initialSection;
-  final bool fromHome;
-  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false});
-  @override State<DashboardPage> createState()=> _DState();
+class PlayerPage extends StatefulWidget {
+  final String title;
+  final String url;
+  final String? urlAlt;
+  final String type;
+
+  const PlayerPage({
+    super.key,
+    required this.title,
+    required this.url,
+    this.urlAlt,
+    this.type = 'live',
+  });
+
+  @override
+  State<PlayerPage> createState() => _PState();
 }
 
-class _DState extends State<DashboardPage> {
-  String tab='live'; List allItems=[]; List categories=[]; String selCat='all'; bool loading=true;
-  int page = 0;
-  static const pageSize = 25;
-  String query = '';
-  final searchCtrl = TextEditingController();
-  final categoryCtrl = ScrollController();
-  final Set<String> favorites = {};
-  String get favoriteStorage => 'favorites_v1_${Supabase.instance.client.auth.currentUser?.id}_${widget.mac}';
-  String itemKey(dynamic item) => '$tab:${item['stream_id'] ?? item['series_id'] ?? item['id']}';
-  Future<void> loadFavorites() async {
+class _PState extends State<PlayerPage> {
+  static const gold = Color(0xFFFFD700);
+
+  final FocusNode focusNode = FocusNode();
+  final FocusNode playFocus = FocusNode(debugLabel: 'Play/Pause');
+  final FocusNode retryFocus = FocusNode(debugLabel: 'Retry');
+  DateTime _lastPositionUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Player? player;
+  VideoController? controller;
+
+  final List<StreamSubscription<dynamic>> subscriptions = [];
+
+  bool loading = true;
+  bool failed = false;
+  bool showControls = true;
+  bool playing = false;
+  double volume = 70;
+  bool immersive = true;
+
+  Future<void> _setVolume(double value) async {
+    final p = player;
+    if (p == null || loading || failed) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      setState(() { favorites.addAll(prefs.getStringList(favoriteStorage) ?? []); _filteredCache = null; });
-    } catch (_) { /* Local preferences unavailable. */ }
+      await p.setVolume(value);
+      if (mounted && identical(player, p)) {
+        setState(() => volume = value);
+      }
+    } catch (_) {}
   }
-  Future<void> toggleFavorite(dynamic item) async {
-    final key = itemKey(item);
-    setState(() { if (!favorites.remove(key)) favorites.add(key); _filteredCache = null; });
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(favoriteStorage, favorites.toList());
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
-    }
+
+  Future<void> _toggleFullscreen() async {
+    final next = !immersive;
+    await SystemChrome.setEnabledSystemUIMode(
+      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+    if (mounted) setState(() => immersive = next);
   }
-  final ScrollController scrollCtrl=ScrollController();
 
-  Map<String,String> get apiHeaders => {'User-Agent':'Mozilla/5.0','Accept':'application/json'};
-  String get dnsPanel{ var d=widget.dnsUrl.trim(); if(d.endsWith('/')) d=d.substring(0,d.length-1); if(!d.startsWith('http')) d='https://$d'; return d; }
-  String get dnsVideo => dnsPanel; String get dnsApi => dnsPanel;
-  List<String> get tabNames=> ['live','vod','series'];
+  int generation = 0;
 
-  String loadError = '';
-  int _loadGeneration = 0;
-  Timer? _licenseTimer;
-  bool _checking = false;
-  bool _leaving = false;
-  bool _authorized = false;
+  String playbackError = '';
 
-  @override void initState(){
+  Duration position = Duration.zero;
+  Duration duration = Duration.zero;
+
+  bool get isLive => widget.type == 'live';
+
+  @override
+  void initState() {
     super.initState();
-    tab = tabNames.contains(widget.initialSection) ? widget.initialSection : 'live';
-    loadFavorites();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     _start();
-    _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
+  }
 
+  String _safeError(Object error) {
+    if (error is StateError) {
+      final code = error.message.toString();
+      if (RegExp(r'^(HTTP [45][0-9]{2}|TIMEOUT|TLS|DECODER|CONNECTION|VIDEO)$').hasMatch(code)) return code;
+    }
+    final message = error.toString().toLowerCase();
+
+    final status = RegExp(
+      r'(?:response code|http status|status code)\s*[:=]?\s*([45][0-9]{2})',
+    ).firstMatch(message);
+
+    if (status != null) {
+      return 'HTTP ${status.group(1)}';
+    }
+
+    if (message.contains('timeout') ||
+        message.contains('timed out')) {
+      return 'TIMEOUT';
+    }
+
+    if (message.contains('ssl') ||
+        message.contains('certificate') ||
+        message.contains('tls')) {
+      return 'TLS';
+    }
+
+    if (message.contains('decoder') ||
+        message.contains('codec')) {
+      return 'DECODER';
+    }
+
+    if (message.contains('connection') ||
+        message.contains('socket')) {
+      return 'CONNECTION';
+    }
+
+    return 'VIDEO';
   }
-  Future<void> _start() async {
-    await _checkLicense();
-    if(mounted && _authorized && !_leaving) await _loadTab(tab);
-  }
-  Future<void> _checkLicense() async {
-    if(_checking || _leaving || !mounted) return;
-    _checking = true;
+
+  Future<void> _releasePlayer() async {
+    final oldPlayer = player;
+    final oldSubscriptions =
+        List<StreamSubscription<dynamic>>.from(subscriptions);
+
+    subscriptions.clear();
+    player = null;
+    controller = null;
+
+    for (final subscription in oldSubscriptions) {
+      await subscription.cancel();
+    }
+
     try {
-      final client = Supabase.instance.client;
-      final uid = client.auth.currentUser?.id;
-      if(uid == null) { _goBack(); return; }
-      final row = await client.from('mac_users')
-          .select('mac_address,dns_url,username,password,expire_date')
-          .eq('auth_user_id', uid).maybeSingle()
-          .timeout(const Duration(seconds: 15));
-      if(!mounted || _leaving) return;
-      if(row == null || row['mac_address'] != widget.mac ||
-          row['dns_url'] != widget.dnsUrl || row['username'] != widget.username ||
-          row['password'] != widget.password || row['expire_date'] != widget.expireDate) {
-        _goBack();
-        return;
-      }
-      _authorized = true;
+      await oldPlayer?.dispose();
     } catch (_) {
-      if(mounted) _goBack();
-    } finally { _checking = false; }
-  }
-  @override void dispose(){ _licenseTimer?.cancel(); scrollCtrl.dispose(); categoryCtrl.dispose(); searchCtrl.dispose(); super.dispose(); }
-
-  Future<void> _loadTab(String t) async {
-    if (!_authorized || _leaving || !mounted) return;
-    final generation = ++_loadGeneration;
-    bool active() => mounted && !_leaving && generation == _loadGeneration;
-    String stage = 'categorias';
-    void fail(String message) {
-      if (!active()) return;
-      setState(() { loading = false; loadError = message; });
+      // Nao apresentar dados privados.
     }
+  }
+
+  Future<void> _start() async {
+    final attempt = ++generation;
+
+    if (!mounted) return;
+
     setState(() {
-      tab = t; loading = true;
-      selCat = 'all'; page = 0; query = ''; searchCtrl.clear();
-      _filteredCache = null; allItems = []; categories = []; loadError = '';
+      loading = true;
+      showControls = true;
+      failed = false;
+      playing = false;
+      playbackError = '';
+      position = Duration.zero;
+      duration = Duration.zero;
     });
-    try {
-      String action = 'get_live_streams';
-      String catAction = 'get_live_categories';
-      if (t == 'vod') { action = 'get_vod_streams'; catAction = 'get_vod_categories'; }
-      else if (t == 'series') { action = 'get_series'; catAction = 'get_series_categories'; }
-      Uri endpoint(String action) => Uri.parse('$dnsApi/player_api.php').replace(queryParameters: {
-        'username': widget.username, 'password': widget.password, 'action': action,
-      });
-      final catRes = await http.get(endpoint(catAction), headers: apiHeaders).timeout(const Duration(seconds: 20));
-      if (!active()) return;
-      stage = 'conteudos';
-      final itemRes = await http.get(endpoint(action), headers: apiHeaders).timeout(const Duration(seconds: 30));
-      if (!active()) return;
-      if (itemRes.statusCode != 200) {
-        fail('Conteudos: HTTP ${itemRes.statusCode}'); return;
+
+    await _releasePlayer();
+
+    if (!mounted || attempt != generation) return;
+
+    final candidates = <String>{
+      widget.url,
+      if (widget.urlAlt != null) widget.urlAlt!,
+    };
+
+    final original = Uri.tryParse(widget.url);
+    final errors = <String>[];
+
+    for (final address in candidates) {
+      if (!mounted || attempt != generation) return;
+
+      final uri = Uri.tryParse(address);
+
+      if (uri == null ||
+          uri.host.isEmpty ||
+          !['http', 'https'].contains(uri.scheme)) {
+        continue;
       }
-      final decoded = jsonDecode(itemRes.body);
-      if (decoded is! List || decoded.any((e) => e is! Map)) {
-        fail('Conteudos: formato JSON inesperado'); return;
+
+      if (original?.scheme == 'https' &&
+          uri.scheme != 'https') {
+        continue;
       }
-      List cats = [];
-      String warning = '';
-      if (catRes.statusCode != 200) {
-        warning = 'Categorias: HTTP ${catRes.statusCode}';
-      } else {
-        try {
-          final d = jsonDecode(catRes.body);
-          if (d is List && d.every((e) => e is Map)) { cats = d; }
-          else { warning = 'Categorias: formato JSON inesperado'; }
-        } on FormatException { warning = 'Categorias: JSON invalido'; }
+
+      final ready = Completer<void>();
+      bool opening = true;
+
+      try {
+        final p = Player();
+        player = p;
+
+        final vc = VideoController(p);
+        controller = vc;
+
+        bool active() =>
+            mounted &&
+            attempt == generation &&
+            identical(player, p);
+
+        subscriptions.add(
+          p.stream.playing.listen((value) {
+            if (!active()) return;
+
+            setState(() {
+              playing = value;
+            });
+          }),
+        );
+
+        subscriptions.add(
+          p.stream.position.listen((value) {
+            if (!active()) return;
+
+            if (value > Duration.zero &&
+                !ready.isCompleted) {
+              ready.complete();
+            }
+
+            position = value;
+            final now = DateTime.now();
+            if (now.difference(_lastPositionUpdate).inMilliseconds >= 250) {
+              _lastPositionUpdate = now;
+              setState(() {});
+            }
+          }),
+        );
+
+        subscriptions.add(
+          p.stream.duration.listen((value) {
+            if (!active()) return;
+
+            setState(() {
+              duration = value;
+            });
+          }),
+        );
+
+        subscriptions.add(
+          p.stream.error.listen((error) {
+            if (!active()) return;
+
+            if (opening) {
+              if (!ready.isCompleted) {
+                ready.completeError(
+                  StateError(_safeError(error)),
+                );
+              }
+            } else {
+              setState(() {
+                failed = true;
+                loading = false;
+                playbackError = _safeError(error);
+              });
+
+              unawaited(
+                p.stop().catchError((Object _) {}),
+              );
+            }
+          }),
+        );
+
+        await Future.wait<void>([
+          ready.future,
+          p.open(
+            Media(
+              uri.toString(),
+              httpHeaders: const {
+                'User-Agent': 'TvAllStream/1.0',
+                'Accept': '*/*',
+              },
+            ),
+            play: true,
+          ),
+        ], eagerError: true).timeout(
+          const Duration(seconds: 25),
+        );
+
+        if (!active()) return;
+
+        opening = false;
+
+        await p.setVolume(volume);
+
+        if (!active()) return;
+
+        setState(() {
+          loading = false;
+          failed = false;
+        });
+        _focusPlay();
+
+        return;
+      } catch (error) {
+        opening = false;
+
+        if (!mounted || attempt != generation) {
+          return;
+        }
+
+        final path = uri.path.toLowerCase();
+
+        final format = path.endsWith('.m3u8')
+            ? 'HLS'
+            : path.endsWith('.ts')
+                ? 'MPEG-TS'
+                : 'Video';
+
+        errors.add('$format: ${_safeError(error)}');
+
+        await _releasePlayer();
       }
-      setState(() {
-        _filteredCache = null; categories = cats; allItems = decoded; loading = false;
-        loadError = decoded.isEmpty ? 'API: lista de conteudos vazia${warning.isEmpty ? '' : ' | $warning'}' : warning;
-      });
-      if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
-    } on TimeoutException { fail('$stage: tempo de espera excedido'); }
-      on HandshakeException { fail('$stage: erro TLS/certificado'); }
-      on SocketException { fail('$stage: erro de rede/DNS'); }
-      on http.ClientException { fail('$stage: falha de comunicacao HTTP'); }
-      on FormatException { fail('$stage: resposta ou endereco invalido'); }
-      catch (_) { fail('$stage: erro inesperado'); }
+    }
+
+    if (!mounted || attempt != generation) return;
+
+    setState(() {
+      loading = false;
+      failed = true;
+
+      playbackError = errors.isEmpty
+          ? 'INVALID_URL'
+          : errors.join(' | ');
+    });
   }
 
-  List? _filteredCache;
-  List get filtered => _filteredCache ??= allItems.where((e) {
-    final categoryMatches = selCat == 'all' || (selCat == 'favorites' ? favorites.contains(itemKey(e)) : (e['category_id'] ?? '').toString() == selCat);
-    return categoryMatches && (e['name'] ?? '').toString().toLowerCase().contains(query.toLowerCase());
-  }).toList();
-  void resetScroll() { if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0); }
-  void selectCategory(String id) { setState(() { selCat = id; page = 0; _filteredCache = null; }); resetScroll(); }
-  String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
-  String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
+  Future<void> _togglePlay() async {
+    final p = player;
 
-  void _open(dynamic it){
-    if(!_authorized || _leaving) return;
-    if(tab=='series'){
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
-    } else if(tab=='vod'){
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
-    } else {
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
+    if (p == null || loading || failed) return;
+
+    try {
+      if (playing) {
+        await p.pause();
+      } else {
+        await p.play();
+      }
+    } catch (_) {
+      if (!mounted || !identical(player, p)) return;
+
+      setState(() {
+        failed = true;
+        playbackError = 'PLAYBACK';
+      });
     }
   }
-  void _returnHome(){
-    if (!mounted || _leaving) return;
-    if (!widget.fromHome || !Navigator.of(context).canPop()) {
-      _goBack();
+
+  Future<void> _seek(int seconds) async {
+    final p = player;
+
+    if (p == null ||
+        isLive ||
+        loading ||
+        failed ||
+        duration <= Duration.zero) {
       return;
     }
-    if (ModalRoute.of(context)?.isCurrent != true) return;
-    _leaving = true;
-    _authorized = false;
-    _licenseTimer?.cancel();
-    Navigator.of(context).pop();
+
+    final target = (
+      position.inMilliseconds + seconds * 1000
+    ).clamp(
+      0,
+      duration.inMilliseconds,
+    ).toInt();
+
+    try {
+      await p.seek(
+        Duration(milliseconds: target),
+      );
+    } catch (_) {
+      // Nao apresentar URLs ou credenciais.
+    }
   }
 
-  void _goBack(){
-    if(!mounted || _leaving) return;
-    _leaving = true;
-    _authorized = false;
-    _licenseTimer?.cancel();
-    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
+  Future<void> _seekTo(double value) async {
+    final p = player;
+
+    if (p == null || isLive || loading || failed) {
+      return;
+    }
+
+    try {
+      await p.seek(
+        Duration(milliseconds: value.toInt()),
+      );
+    } catch (_) {
+      // Nao apresentar URLs ou credenciais.
+    }
   }
 
-  static const gold = Color(0xFFFFD700);
-  static bool _focused(Set<WidgetState> states) => states.contains(WidgetState.focused);
-  static final ButtonStyle tvButtonStyle = ButtonStyle(
-    foregroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? Colors.black : gold),
-    backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : Colors.transparent),
-    side: WidgetStateProperty.resolveWith((states) => BorderSide(color: _focused(states) ? Colors.white : Colors.transparent, width: 2)),
-  );
-  @override Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final compact = size.height < 500 || size.width < 850;
-    final sidebarWidth = (size.width * 0.24).clamp(120.0, 250.0).toDouble();
-    final items = filtered;
-    final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
-    final current = page.clamp(0, pages - 1).toInt();
-    final visible = items.skip(current * pageSize).take(pageSize).toList();
-    final allLabel = tab == 'live' ? l.allChannels : tab == 'vod' ? l.allMovies : l.allSeries;
-    final section = tab == 'live' ? l.liveTv : tab == 'vod' ? l.movies : l.series;
-    return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _returnHome(); }, child: Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
-      body: SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): _returnHome,
-        const SingleActivator(LogicalKeyboardKey.goBack): _returnHome,
-      }, child: Shortcuts(shortcuts: <ShortcutActivator, Intent>{
-        const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
-      }, child: FocusTraversalGroup(child: Column(children: [
-        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Padding(padding: const EdgeInsets.all(4), child: Row(children: [
-          TextButton.icon(style: tvButtonStyle, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
-          TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
-          SizedBox(width: compact ? 140 : 240, child: TextField(controller: searchCtrl, decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true), onChanged: (v) { setState(() { query = v; page = 0; _filteredCache = null; }); resetScroll(); })),
-          for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
-            ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
-        ]))),
-        Expanded(child: Row(children: [
-          SizedBox(width: sidebarWidth, child: ColoredBox(color: const Color(0xFF211D12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(padding: EdgeInsets.all(compact ? 8 : 16), child: Text(l.categories.toUpperCase(), style: const TextStyle(color: gold, fontWeight: FontWeight.bold))),
-            Expanded(child: Scrollbar(controller: categoryCtrl, thumbVisibility: true, child: ListView(controller: categoryCtrl, children: [
-              categoryTile('favorites', l.favorites, icon: Icons.star), categoryTile('all', allLabel),
-              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
-            ]))),
-          ]))),
-          Expanded(child: Column(children: [
-            Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
-            if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(l.error, style: const TextStyle(color: Colors.orangeAccent))),
-            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
-              controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: visible.length,
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
-              itemBuilder: (context, i) {
-                final item = visible[i];
-                final image = (item['stream_icon'] ?? item['cover'] ?? '').toString();
-                final name = (item['name'] ?? '').toString();
-                return Card(color: const Color(0xFF1E1E1E), child: Column(children: [
-                  Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
-                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
-                    Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
-                    Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-                  ])))),
-                ]));
-              },
-            ))),
-            Padding(padding: const EdgeInsets.all(8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              OutlinedButton(style: tvButtonStyle, onPressed: current > 0 ? () { setState(() => page = current - 1); resetScroll(); } : null, child: Text(l.previous)),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('${current + 1} / $pages')),
-              OutlinedButton(style: tvButtonStyle, onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
-            ])),
-          ])),
-        ])),
-       ]))))))));
-  }
-  Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    child: TextButton(
-      style: tvButtonStyle.copyWith(
-        alignment: Alignment.centerLeft,
-        backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selCat == id ? const Color(0xFF665522) : Colors.transparent),
-      ),
-      onPressed: () => selectCategory(id),
-      child: Row(children: [
-        if (icon != null) ...[Icon(icon), const SizedBox(width: 6)],
-        Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
-        if (selCat == id) const Icon(Icons.check, size: 16),
-      ]),
-    ),
-  );
-}
+  KeyEventResult _onKey(
+    FocusNode node,
+    KeyEvent event,
+  ) {
+    if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
 
-class SeriesPage extends StatefulWidget{
-  final String seriesId; final String title; final String dns; final String username; final String password;
-  const SeriesPage({super.key, required this.seriesId, required this.title, required this.dns, required this.username, required this.password});
-  @override State<SeriesPage> createState()=> _SState();
-}
-class _SState extends State<SeriesPage>{
-  List episodes=[]; bool loading=true; String err=''; int focusIdx=0; final FocusNode focusNode=FocusNode(); final ScrollController scrollCtrl=ScrollController();
-  @override void initState(){ super.initState(); _load(); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) focusNode.requestFocus(); }); }
-  @override void dispose(){ focusNode.dispose(); scrollCtrl.dispose(); super.dispose(); }
-  Future<void> _load() async{
-    try{
-      final url = '${widget.dns}/player_api.php?username=${Uri.encodeComponent(widget.username)}&password=${Uri.encodeComponent(widget.password)}&action=get_series_info&series_id=${widget.seriesId}';
-      final res = await http.get(Uri.parse(url), headers: {'User-Agent':'Mozilla/5.0'}).timeout(const Duration(seconds:20));
-      if(res.statusCode!=200) throw Exception('Status ${res.statusCode}');
-      final data = jsonDecode(res.body); final eps = data['episodes'] as Map<String,dynamic>? ?? {};
-      List all=[]; eps.forEach((season, list){ for(final ep in (list as List)){ all.add({...ep, 'season': season}); } });
-      all.sort((a,b){ final sa = int.tryParse(a['season'].toString()) ?? 0; final sb = int.tryParse(b['season'].toString()) ?? 0; if(sa!=sb) return sa.compareTo(sb); final ea = int.tryParse(a['episode_num'].toString()) ?? 0; final eb = int.tryParse(b['episode_num'].toString()) ?? 0; return ea.compareTo(eb); });
-      if(mounted) setState((){ episodes=all; loading=false; });
-    }catch(e){ if(mounted) setState((){ err='Nao foi possivel carregar os episodios.'; loading=false; }); }
-  }
-  void _ensureVisible(){ WidgetsBinding.instance.addPostFrameCallback((_){ if(!mounted || !scrollCtrl.hasClients) return; const double itemH = 88; final double offset = focusIdx * itemH; final double viewH = scrollCtrl.position.viewportDimension; final double cur = scrollCtrl.offset; if(offset < cur) scrollCtrl.animateTo(offset, duration: const Duration(milliseconds:200), curve: Curves.easeOut); else if(offset + itemH > cur + viewH) scrollCtrl.animateTo((offset + itemH - viewH).clamp(0.0, scrollCtrl.position.maxScrollExtent).toDouble(), duration: const Duration(milliseconds:200), curve: Curves.easeOut); }); }
-  KeyEventResult _onKey(FocusNode n, KeyEvent e){
-    if(e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
-    if(e.logicalKey==LogicalKeyboardKey.goBack||e.logicalKey==LogicalKeyboardKey.escape){ Navigator.pop(context); return KeyEventResult.handled; }
-    if(e.logicalKey==LogicalKeyboardKey.arrowUp){ if(focusIdx>0){ setState(()=> focusIdx--); _ensureVisible(); } return KeyEventResult.handled; }
-    if(e.logicalKey==LogicalKeyboardKey.arrowDown){ if(focusIdx<episodes.length-1){ setState(()=> focusIdx++); _ensureVisible(); } return KeyEventResult.handled; }
-    if(e.logicalKey==LogicalKeyboardKey.select||e.logicalKey==LogicalKeyboardKey.enter||e.logicalKey==LogicalKeyboardKey.gameButtonA){ if(e is KeyDownEvent && episodes.isNotEmpty) _openEpisode(episodes[focusIdx]); return KeyEventResult.handled; }
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.goBack ||
+        key == LogicalKeyboardKey.escape) {
+      Navigator.pop(context);
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.mediaPlayPause) {
+      _togglePlay();
+      return KeyEventResult.handled;
+    }
+    if (!showControls && !loading && !failed) {
+      setState(() => showControls = true);
+      _focusPlay();
+      return KeyEventResult.handled;
+    }
+    if (focusNode.hasPrimaryFocus && !loading) {
+      if (failed) {
+        retryFocus.requestFocus();
+      } else {
+        _focusPlay();
+      }
+      return KeyEventResult.handled;
+    }
+
     return KeyEventResult.ignored;
   }
-  void _openEpisode(dynamic ep){
-    final ext = (ep['container_extension'] ?? 'mkv').toString(); final epId = ep['id'];
-    final url = '${widget.dns}/series/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$epId.$ext';
-    
-    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, type: 'series')));
+
+  void _focusPlay() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !loading && !failed && showControls &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        playFocus.requestFocus();
+      }
+    });
   }
-  @override Widget build(BuildContext context){
+
+  static final ButtonStyle _remoteStyle = ButtonStyle(
+    foregroundColor: WidgetStateProperty.resolveWith<Color>((states) =>
+        states.contains(WidgetState.focused) ? Colors.black : gold),
+    backgroundColor: WidgetStateProperty.resolveWith<Color>((states) =>
+        states.contains(WidgetState.focused) ? gold : Colors.transparent),
+    side: WidgetStateProperty.resolveWith<BorderSide>((states) =>
+        states.contains(WidgetState.focused)
+            ? const BorderSide(color: Colors.white, width: 3)
+            : BorderSide.none),
+  );
+
+  String _format(Duration value) {
+    String two(int n) =>
+        n.toString().padLeft(2, '0');
+
+    final hours = value.inHours;
+    final minutes =
+        two(value.inMinutes.remainder(60));
+    final seconds =
+        two(value.inSeconds.remainder(60));
+
+    return hours > 0
+        ? '$hours:$minutes:$seconds'
+        : '$minutes:$seconds';
+  }
+
+  @override
+  void dispose() {
+    generation++;
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    focusNode.dispose();
+    playFocus.dispose();
+    retryFocus.dispose();
+    unawaited(_releasePlayer());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = controller;
     final l = AppLocalizations.of(context);
-    return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
-      body: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
-      : err.isNotEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(l.error, style: const TextStyle(color: Colors.red)), const SizedBox(height:12), ElevatedButton(onPressed:()=> Navigator.pop(context), child: Text(l.back)) ]))
-      : episodes.isEmpty? const Center(child: Text('0', style: TextStyle(color: Colors.white)))
-      : Focus(focusNode: focusNode, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-          Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Row(children:[ Text('${focusIdx+1} / ${episodes.length}', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold))])),
-          Expanded(child: ListView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: episodes.length, itemExtent: 88, itemBuilder:(ctx,i){
-            final ep = episodes[i]; final ext = (ep['container_extension'] ?? 'mkv').toString(); final focused = i==focusIdx;
-            return InkWell(canRequestFocus: false, onTap:(){ setState(()=> focusIdx=i); _openEpisode(ep); }, child: Container(margin: const EdgeInsets.only(bottom:8), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: focused? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?3:1)), child: Row(children:[
-              Container(width:48, height:48, decoration: BoxDecoration(color: focused? const Color(0xFFFFD700): Colors.grey[800], borderRadius: BorderRadius.circular(24)), child: Center(child: Text('${ep['episode_num']}', style: TextStyle(color: focused? Colors.black: Colors.white, fontWeight: FontWeight.bold, fontSize:16)))),
-              const SizedBox(width:12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text('T${ep['season']} E${ep['episode_num']} - ${ep['title'] ?? '${ep['episode_num']}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontWeight: FontWeight.bold)), Text('S${ep['season']} | $ext', style: const TextStyle(color: Colors.grey, fontSize:11))])),
-              const Icon(Icons.play_circle, color: Color(0xFFFFD700), size:32),
-            ])));
-          })),
-        ])),
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        },
+        child: Focus(
+        focusNode: focusNode,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: FocusTraversalGroup(child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (vc != null && !failed)
+              Video(
+                controller: vc,
+                controls: NoVideoControls,
+                fit: BoxFit.contain,
+              ),
+
+            if (loading)
+              Container(
+                color: Colors.black87,
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
+                    children: [
+                      const CircularProgressIndicator(
+                        color: gold,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        l.loading,
+                        style: const TextStyle(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.pop(context),
+                        child: Text(
+                          l.back.toUpperCase(),
+                          style: const TextStyle(color: gold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (failed || vc == null)
+              _errorScreen()
+            else
+              _videoControls(),
+          ],
+        ),
+      ))),
+    );
+  }
+
+  Widget _errorScreen() {
+    final l = AppLocalizations.of(context);
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.live_tv,
+            color: gold,
+            size: 56,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            widget.title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            playbackError.isEmpty
+                ? l.error
+                : '${l.error}: $playbackError',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.redAccent,
+            ),
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _start,
+            focusNode: retryFocus,
+            autofocus: true,
+            style: _remoteStyle,
+            child: Text(l.retry.toUpperCase()),
+          ),
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              l.back.toUpperCase(),
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _videoControls() {
+    final l = AppLocalizations.of(context);
+    final max = duration.inMilliseconds > 0
+        ? duration.inMilliseconds.toDouble()
+        : 1.0;
+
+    final current = position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, max)
+        .toDouble();
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () {
+            setState(() {
+              showControls = !showControls;
+            });
+            if (showControls) {
+              _focusPlay();
+            } else {
+              focusNode.requestFocus();
+            }
+          },
+        ),
+
+        if (showControls)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: Colors.black87,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              child: Row(
+                children: [
+                  IconButton(style: _remoteStyle, tooltip: l.back, onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back)),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    (isLive ? l.liveTv : widget.type == 'vod' ? l.movies : l.series).toUpperCase(),
+                    style: const TextStyle(
+                      color: gold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        if (showControls)
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: Colors.black87,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isLive)
+                    Slider(
+                      value: current,
+                      min: 0,
+                      max: max,
+                      activeColor: gold,
+                      inactiveColor: Colors.white24,
+                      divisions: duration.inSeconds > 0 ? (duration.inSeconds ~/ 10).clamp(1, 10000).toInt() : null,
+                      onChanged: duration > Duration.zero ? _seekTo : null,
+                    ),
+
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                    children: [
+                      IconButton(style: _remoteStyle, 
+                        focusNode: playFocus,
+                        autofocus: true,
+                        tooltip: playing ? l.pause : l.play,
+                        onPressed: _togglePlay,
+                        icon: Icon(
+                          playing
+                              ? Icons.pause
+                              : Icons.play_arrow,
+                          size: 32,
+                        ),
+                      ),
+
+                      if (!isLive)
+                        IconButton(style: _remoteStyle, 
+                          tooltip: '−10 s',
+                          onPressed: () => _seek(-10),
+                          icon: const Icon(
+                            Icons.replay_10,
+                          ),
+                        ),
+
+                      if (!isLive)
+                        IconButton(style: _remoteStyle, 
+                          tooltip: '+10 s',
+                          onPressed: () => _seek(10),
+                          icon: const Icon(
+                            Icons.forward_10,
+                          ),
+                        ),
+
+                      Text(
+                        _format(position),
+                        style: const TextStyle(
+                          color: Colors.white,
+                        ),
+                      ),
+
+                      const SizedBox(width: 12),
+
+                      Text(
+                        isLive
+                            ? l.liveTv.toUpperCase()
+                            : _format(duration),
+                        style: const TextStyle(
+                          color: gold,
+                        ),
+                      ),
+
+                      const SizedBox(width: 12),
+
+                      IconButton(style: _remoteStyle, 
+                        tooltip: l.reload,
+                        onPressed: _start,
+                        icon: const Icon(
+                          Icons.refresh,
+                        ),
+                      ),
+
+                      IconButton(style: _remoteStyle, 
+                        tooltip: l.volume,
+                        onPressed: () => _setVolume(volume == 0 ? 70 : 0),
+                        icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up),
+                      ),
+                      SizedBox(width: 110, child: Slider(value: volume, min: 0, max: 100, divisions: 20, activeColor: gold, onChanged: _setVolume)),
+                      IconButton(style: _remoteStyle, tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen)),
+                      ElevatedButton(
+                        onPressed: () =>
+                            Navigator.pop(context),
+                        style: _remoteStyle,
+                        child: Text(l.back.toUpperCase()),
+                      ),
+                    ],
+                  )),
+
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
