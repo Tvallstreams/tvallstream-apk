@@ -1,11 +1,12 @@
+// welcome_page.dart - BUILD 228 WINDOWS
 
-// welcome_page.dart - BUILD 226
-
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_page.dart';
+import 'device_identity.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -18,8 +19,12 @@ class _WState extends State<WelcomePage> {
   final supabase = Supabase.instance.client;
   final FocusNode focusNode = FocusNode();
 
+  static const gold = Color(0xFFFFD700);
+
   String deviceId = '';
+  String fixedMac = '';
   String msg = '';
+
   bool loading = true;
 
   @override
@@ -43,6 +48,16 @@ class _WState extends State<WelcomePage> {
         await prefs.remove(key);
       }
 
+      // Identificacao permanente do Windows.
+      final hardwareMac = await DeviceIdentity.getFixedMac();
+
+      if (!mounted) return;
+
+      setState(() {
+        fixedMac = hardwareMac ?? '';
+      });
+
+      // Preservar autenticacao segura do Supabase.
       if (supabase.auth.currentSession == null) {
         await supabase.auth.signInAnonymously();
       }
@@ -146,8 +161,64 @@ class _WState extends State<WelcomePage> {
     }
   }
 
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+  Future<void> _copyValue(
+    String value,
+    String label,
+  ) async {
+    if (value.isEmpty) return;
+
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: value),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$label copiado com sucesso!'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFF333333),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nao foi possivel copiar.'),
+        ),
+      );
+    }
+  }
+
+  Widget _copyButton(String label, String value) {
+    return OutlinedButton.icon(
+      onPressed: value.isEmpty
+          ? null
+          : () => _copyValue(value, label),
+      icon: const Icon(Icons.copy, size: 17),
+      label: Text('COPIAR $label'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: gold,
+        side: const BorderSide(color: gold),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 22,
+          vertical: 12,
+        ),
+      ),
+    );
+  }
+
+  KeyEventResult _onKey(
+    FocusNode node,
+    KeyEvent event,
+  ) {
     if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+
+    if (!focusNode.hasPrimaryFocus) {
       return KeyEventResult.ignored;
     }
 
@@ -172,6 +243,8 @@ class _WState extends State<WelcomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final isWindows = Platform.isWindows;
+
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
       body: Focus(
@@ -187,53 +260,89 @@ class _WState extends State<WelcomePage> {
                 const Text(
                   'TvAllStream',
                   style: TextStyle(
-                    color: Color(0xFFFFD700),
+                    color: gold,
                     fontSize: 40,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'BUILD 226',
-                  style: TextStyle(
+                Text(
+                  isWindows
+                      ? 'BUILD 228 WINDOWS'
+                      : 'BUILD 226',
+                  style: const TextStyle(
                     color: Colors.grey,
                     fontSize: 12,
                   ),
                 ),
                 const SizedBox(height: 20),
                 Container(
-                  width: 500,
+                  width: 550,
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1A1A1A),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(
                     children: [
+                      if (isWindows) ...[
+                        const Text(
+                          'MAC FIXO DO APARELHO',
+                          style: TextStyle(
+                            color: Colors.grey,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SelectableText(
+                          fixedMac.isEmpty
+                              ? loading
+                                  ? 'A identificar aparelho...'
+                                  : 'MAC indisponivel'
+                              : fixedMac.toUpperCase(),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: gold,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _copyButton('MAC', fixedMac),
+                        const SizedBox(height: 20),
+                        const Divider(color: Colors.white24),
+                        const SizedBox(height: 20),
+                      ],
                       const Text(
-                        'IDENTIFICADOR DO APARELHO',
+                        'UUID DE AUTENTICACAO',
                         style: TextStyle(
                           color: Colors.grey,
                           fontSize: 12,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Text(
+                      SelectableText(
                         deviceId.isEmpty
                             ? 'A preparar aparelho...'
                             : deviceId,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: Color(0xFFFFD700),
+                          color: gold,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Envia este identificador ao administrador.',
+                      const SizedBox(height: 12),
+                      _copyButton('UUID', deviceId),
+                      const SizedBox(height: 24),
+                      Text(
+                        isWindows
+                            ? 'Envia o MAC e o UUID ao administrador.'
+                            : 'Envia este identificador ao administrador.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white70),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                        ),
                       ),
                       const SizedBox(height: 20),
                       SizedBox(
@@ -241,8 +350,7 @@ class _WState extends State<WelcomePage> {
                         child: ElevatedButton(
                           onPressed: loading ? null : _go,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor:
-                                const Color(0xFFFFD700),
+                            backgroundColor: gold,
                             foregroundColor: Colors.black,
                             padding: const EdgeInsets.symmetric(
                               vertical: 18,
@@ -268,7 +376,9 @@ class _WState extends State<WelcomePage> {
                       ),
                       if (msg.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 16),
+                          padding: const EdgeInsets.only(
+                            top: 16,
+                          ),
                           child: Text(
                             msg,
                             textAlign: TextAlign.center,
@@ -282,9 +392,14 @@ class _WState extends State<WelcomePage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Pressiona OK no comando para entrar.',
-                  style: TextStyle(color: Colors.grey),
+                Text(
+                  isWindows
+                      ? 'Clica em ENTRAR ou pressiona Enter no teclado.'
+                      : 'Pressiona OK no comando para entrar.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.grey,
+                  ),
                 ),
               ],
             ),
