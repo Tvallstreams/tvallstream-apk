@@ -9,6 +9,8 @@ import 'dashboard_page.dart';
 import 'device_identity.dart';
 import 'home_page.dart';
 import 'account_page.dart';
+import 'language_selector.dart';
+import 'l10n/app_localizations.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -75,7 +77,7 @@ class _WState extends State<WelcomePage> {
       setState(() {
         deviceId = user.id;
         loading = false;
-        msg = 'A carregar a autorizacao...';
+        msg = 'loading';
       });
 
       await _go();
@@ -84,7 +86,7 @@ class _WState extends State<WelcomePage> {
 
       setState(() {
         loading = false;
-        msg = 'Erro de ligacao. Tenta novamente.';
+        msg = 'connectionError';
       });
     }
   }
@@ -118,7 +120,7 @@ class _WState extends State<WelcomePage> {
       if (data == null) {
         setState(() {
           loading = false;
-          msg = 'Aparelho aguarda ativacao ou renovacao.';
+          msg = 'activationPending';
         });
         return;
       }
@@ -136,7 +138,7 @@ class _WState extends State<WelcomePage> {
           exp.isEmpty) {
         setState(() {
           loading = false;
-          msg = 'Licenca incompleta. Contacta o suporte.';
+          msg = 'error';
         });
         return;
       }
@@ -149,7 +151,7 @@ class _WState extends State<WelcomePage> {
         setState(() {
           deviceId = '';
           loading = false;
-          msg = 'Sessao alterada. Tenta novamente.';
+          msg = 'retry';
         });
         return;
       }
@@ -217,7 +219,7 @@ class _WState extends State<WelcomePage> {
 
       setState(() {
         loading = false;
-        msg = 'Nao foi possivel verificar a licenca.';
+        msg = 'connectionError';
       });
     }
   }
@@ -237,7 +239,7 @@ class _WState extends State<WelcomePage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$label copiado com sucesso!'),
+          content: Text(label == 'MAC' ? AppLocalizations.of(context).copySuccess : '$label ✓'),
           duration: const Duration(seconds: 2),
           backgroundColor: const Color(0xFF333333),
         ),
@@ -246,8 +248,8 @@ class _WState extends State<WelcomePage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nao foi possivel copiar.'),
+        SnackBar(
+          content: Text(AppLocalizations.of(context).error),
         ),
       );
     }
@@ -259,7 +261,7 @@ class _WState extends State<WelcomePage> {
           ? null
           : () => _copyValue(value, label),
       icon: const Icon(Icons.copy, size: 17),
-      label: Text('COPIAR $label'),
+      label: Text(label == 'MAC' ? AppLocalizations.of(context).copyMac : 'UUID'),
       style: OutlinedButton.styleFrom(
         foregroundColor: gold,
         side: const BorderSide(color: gold),
@@ -305,6 +307,15 @@ class _WState extends State<WelcomePage> {
   @override
   Widget build(BuildContext context) {
     final isWindows = Platform.isWindows;
+    final t = AppLocalizations.of(context);
+    final message = switch (msg) {
+      'loading' => t.loading,
+      'connectionError' => t.connectionError,
+      'activationPending' => t.activationPending,
+      'error' => t.error,
+      'retry' => t.retry,
+      _ => msg,
+    };
 
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
@@ -318,6 +329,12 @@ class _WState extends State<WelcomePage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: LanguageSelector(),
+                ),
+                Image.asset('assets/images/logo.png', height: 100, fit: BoxFit.contain),
+                const SizedBox(height: 12),
                 const Text(
                   'TvAllStream',
                   style: TextStyle(
@@ -327,15 +344,6 @@ class _WState extends State<WelcomePage> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  isWindows
-                      ? 'BUILD 228 WINDOWS'
-                      : 'BUILD 226',
-                  style: const TextStyle(
-                    color: Colors.grey,
-                    fontSize: 12,
-                  ),
-                ),
                 const SizedBox(height: 20),
                 Container(
                   width: 550,
@@ -347,9 +355,9 @@ class _WState extends State<WelcomePage> {
                   child: Column(
                     children: [
                       if (isWindows) ...[
-                        const Text(
-                          'MAC FIXO DO APARELHO',
-                          style: TextStyle(
+                        Text(
+                          t.deviceMac,
+                          style: const TextStyle(
                             color: Colors.grey,
                             fontSize: 12,
                           ),
@@ -358,8 +366,8 @@ class _WState extends State<WelcomePage> {
                         SelectableText(
                           fixedMac.isEmpty
                               ? loading
-                                  ? 'A identificar aparelho...'
-                                  : 'MAC indisponivel'
+                                  ? t.loading
+                                  : t.error
                               : fixedMac.toUpperCase(),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
@@ -374,36 +382,19 @@ class _WState extends State<WelcomePage> {
                         const Divider(color: Colors.white24),
                         const SizedBox(height: 20),
                       ],
-                      const Text(
-                        'UUID DE AUTENTICACAO',
-                        style: TextStyle(
-                          color: Colors.grey,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SelectableText(
-                        deviceId.isEmpty
-                            ? 'A preparar aparelho...'
-                            : deviceId,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: gold,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _copyButton('UUID', deviceId),
-                      const SizedBox(height: 24),
-                      Text(
-                        isWindows
-                            ? 'Envia o MAC e o UUID ao administrador.'
-                            : 'Envia este identificador ao administrador.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                        ),
+                      if (isWindows)
+                        Text(t.sendMac, textAlign: TextAlign.center),
+                      ExpansionTile(
+                        initiallyExpanded: !isWindows,
+                        title: const Text('UUID'),
+                        children: [
+                          SelectableText(
+                            deviceId.isEmpty ? t.loading : deviceId,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: gold),
+                          ),
+                          _copyButton('UUID', deviceId),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       SizedBox(
@@ -426,9 +417,9 @@ class _WState extends State<WelcomePage> {
                                     strokeWidth: 3,
                                   ),
                                 )
-                              : const Text(
-                                  'ENTRAR',
-                                  style: TextStyle(
+                              : Text(
+                                  t.enter.toUpperCase(),
+                                  style: const TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -441,7 +432,7 @@ class _WState extends State<WelcomePage> {
                             top: 16,
                           ),
                           child: Text(
-                            msg,
+                            message,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Colors.white70,
@@ -453,15 +444,6 @@ class _WState extends State<WelcomePage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Text(
-                  isWindows
-                      ? 'Clica em ENTRAR ou pressiona Enter no teclado.'
-                      : 'Pressiona OK no comando para entrar.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.grey,
-                  ),
-                ),
               ],
             ),
           ),
