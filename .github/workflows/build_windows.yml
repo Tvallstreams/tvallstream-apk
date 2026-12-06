@@ -35,8 +35,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate language translations
+        run: flutter gen-l10n
+
       - name: Check Dart code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/l10n
 
       - name: Build Windows application
         env:
@@ -52,7 +55,7 @@ jobs:
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-Windows-BUILD-228-TEST-02
+          name: TVAllstream-Windows-BUILD-228-TEST-03
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 7
