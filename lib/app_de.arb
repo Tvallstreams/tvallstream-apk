@@ -1,3 +1,4 @@
+
 {
   "@@locale": "de",
   "liveTv": "Live-TV",
@@ -35,5 +36,7 @@
   "myAccount": "Mein Konto",
   "copySuccess": "MAC erfolgreich kopiert",
   "exitConfirm": "App beenden?",
-  "sendMac": "Sende die MAC an den Administrator."
+  "sendMac": "Sende die MAC an den Administrator.",
+  "audioTrack": "Audio",
+  "subtitleTrack": "Untertitel"
 }
