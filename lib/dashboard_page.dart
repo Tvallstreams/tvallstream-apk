@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 230 ANDROID
+// dashboard_page.dart - BUILD 231 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -165,18 +165,36 @@ class _DState extends State<DashboardPage> {
   String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
-  void _open(dynamic it){
-    if(!_authorized || _leaving) return;
+  bool _openingContent = false;
+  DateTime _returnedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool get _backProtected => _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
+
+  Future<void> _open(dynamic it) async {
+    if(!_authorized || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
+    final previousFocus = FocusManager.instance.primaryFocus;
+    _openingContent = true;
+    try {
     if(tab=='series'){
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
+      await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
     } else if(tab=='vod'){
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
+      await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
     } else {
-      Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
+      await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Canal', url: _urlLive(it), urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live')));
+    }
+    } finally {
+      _openingContent = false;
+      _returnedAt = DateTime.now();
+      if (mounted && !_leaving && ModalRoute.of(context)?.isCurrent == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_leaving && ModalRoute.of(context)?.isCurrent == true && previousFocus?.context != null && previousFocus!.canRequestFocus) {
+            previousFocus.requestFocus();
+          }
+        });
+      }
     }
   }
   void _returnHome(){
-    if (!mounted || _leaving) return;
+    if (!mounted || _leaving || _backProtected || ModalRoute.of(context)?.isCurrent != true) return;
     if (!widget.fromHome || !Navigator.of(context).canPop()) {
       _goBack();
       return;
@@ -217,8 +235,8 @@ class _DState extends State<DashboardPage> {
     return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _returnHome(); }, child: Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
       body: SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): _returnHome,
-        const SingleActivator(LogicalKeyboardKey.goBack): _returnHome,
+        const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): _returnHome,
+        const SingleActivator(LogicalKeyboardKey.goBack, includeRepeats: false): _returnHome,
       }, child: Shortcuts(shortcuts: <ShortcutActivator, Intent>{
         const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
         const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
@@ -306,21 +324,35 @@ class _SState extends State<SeriesPage>{
   void _ensureVisible(){ WidgetsBinding.instance.addPostFrameCallback((_){ if(!mounted || !scrollCtrl.hasClients) return; const double itemH = 88; final double offset = focusIdx * itemH; final double viewH = scrollCtrl.position.viewportDimension; final double cur = scrollCtrl.offset; if(offset < cur) scrollCtrl.animateTo(offset, duration: const Duration(milliseconds:200), curve: Curves.easeOut); else if(offset + itemH > cur + viewH) scrollCtrl.animateTo((offset + itemH - viewH).clamp(0.0, scrollCtrl.position.maxScrollExtent).toDouble(), duration: const Duration(milliseconds:200), curve: Curves.easeOut); }); }
   KeyEventResult _onKey(FocusNode n, KeyEvent e){
     if(e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
-    if(e.logicalKey==LogicalKeyboardKey.goBack||e.logicalKey==LogicalKeyboardKey.escape){ Navigator.pop(context); return KeyEventResult.handled; }
+    if(e.logicalKey==LogicalKeyboardKey.goBack||e.logicalKey==LogicalKeyboardKey.escape){ if(e is KeyDownEvent && !_episodeBackProtected && ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context); return KeyEventResult.handled; }
     if(e.logicalKey==LogicalKeyboardKey.arrowUp){ if(focusIdx>0){ setState(()=> focusIdx--); _ensureVisible(); } return KeyEventResult.handled; }
     if(e.logicalKey==LogicalKeyboardKey.arrowDown){ if(focusIdx<episodes.length-1){ setState(()=> focusIdx++); _ensureVisible(); } return KeyEventResult.handled; }
     if(e.logicalKey==LogicalKeyboardKey.select||e.logicalKey==LogicalKeyboardKey.enter||e.logicalKey==LogicalKeyboardKey.gameButtonA){ if(e is KeyDownEvent && episodes.isNotEmpty) _openEpisode(episodes[focusIdx]); return KeyEventResult.handled; }
     return KeyEventResult.ignored;
   }
-  void _openEpisode(dynamic ep){
+  bool _openingEpisode = false;
+  DateTime _episodeReturnedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool get _episodeBackProtected => _openingEpisode || DateTime.now().difference(_episodeReturnedAt).inMilliseconds < 700;
+  Future<void> _openEpisode(dynamic ep) async {
+    if (_openingEpisode || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    _openingEpisode = true;
+    try {
     final ext = (ep['container_extension'] ?? 'mkv').toString(); final epId = ep['id'];
     final url = '${widget.dns}/series/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$epId.$ext';
     
-    Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, type: 'series')));
+    await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: '${widget.title} - T${ep['season']} E${ep['episode_num']}', url: url, type: 'series')));
+    } finally {
+      _openingEpisode = false;
+      _episodeReturnedAt = DateTime.now();
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        focusNode.requestFocus();
+        _ensureVisible();
+      }
+    }
   }
   @override Widget build(BuildContext context){
     final l = AppLocalizations.of(context);
-    return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
+    return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop && !_episodeBackProtected && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop(); }, child: Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
       body: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
       : err.isNotEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(l.error, style: const TextStyle(color: Colors.red)), const SizedBox(height:12), ElevatedButton(onPressed:()=> Navigator.pop(context), child: Text(l.back)) ]))
       : episodes.isEmpty? const Center(child: Text('0', style: TextStyle(color: Colors.white)))
@@ -336,6 +368,6 @@ class _SState extends State<SeriesPage>{
             ])));
           })),
         ])),
-    );
+    ));
   }
 }
