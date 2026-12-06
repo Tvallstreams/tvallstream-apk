@@ -1,10 +1,10 @@
-name: Build TVAllstream Windows 227
+name: Build TVAllstream Windows 228
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - build-227-windows
+      - build-228-windows
     paths:
       - '.github/workflows/build_windows.yml'
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-227-windows'
+    if: github.ref == 'refs/heads/build-228-windows'
     runs-on: windows-2022
     timeout-minutes: 30
 
@@ -36,7 +36,7 @@ jobs:
         run: flutter pub get
 
       - name: Check Dart code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart
 
       - name: Build Windows application
         env:
@@ -52,7 +52,7 @@ jobs:
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-Windows-BUILD-227
+          name: TVAllstream-Windows-BUILD-228
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 7
