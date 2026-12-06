@@ -1,86 +1,96 @@
-
-name: Build APK
+name: Build TVAllstream Android 229
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    branches: [build-229-android]
+    paths:
+      - '.github/workflows/build_apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/build-229-android'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: '17'
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
-          channel: 'stable'
-
-      - name: Restore Android folder if missing
+          channel: stable
+      - name: Restore Android project
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android --project-name tvallstream .
+          if [ ! -d android ]; then
+            flutter create --platforms=android --project-name tvallstream --org com.example --no-pub .
           fi
-
-      - name: Fix AndroidManifest
+      - name: Configure Android manifest
         run: |
-          cat > android/app/src/main/AndroidManifest.xml << 'MANIFEST'
+          cat > android/app/src/main/AndroidManifest.xml <<'MANIFEST'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-feature android:name="android.software.leanback" android:required="false" />
               <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-              <application
-                  android:label="TvAllStream"
+              <application android:label="TvAllStream"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher"
+                  android:banner="@drawable/tv_banner"
                   android:allowBackup="false"
                   android:fullBackupContent="false"
                   android:usesCleartextTraffic="true">
-                  <activity
-                      android:name=".MainActivity"
+                  <activity android:name=".MainActivity"
                       android:exported="true"
                       android:launchMode="singleTop"
+                      android:screenOrientation="sensorLandscape"
                       android:theme="@style/LaunchTheme"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|density|layoutDirection|fontScale|screenLayout|uiMode"
                       android:hardwareAccelerated="true"
                       android:windowSoftInputMode="adjustResize">
                       <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                          <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
                       </intent-filter>
                   </activity>
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.PROCESS_TEXT" />
+                      <data android:mimeType="text/plain" />
+                  </intent>
+              </queries>
           </manifest>
           MANIFEST
-
-      - name: Flutter Pub Get
-        run: flutter pub get
-
-      - name: Build APK Release
-        env:
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      - name: Prepare original icon and TV banner
         run: |
-          test -n "$SUPABASE_PUBLISHABLE_KEY"
-          flutter build apk --release --no-tree-shake-icons \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
-
-      - name: Upload APK Test
-        uses: actions/upload-artifact@v4
-        with:
-          name: TvAllStream-TEST
-          path: build/app/outputs/flutter-apk/app-release.apk
+          python3 -m pip install Pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageOps
+          from pathlib import Path
+          root = Path('android/app/src/main/res')
+          logo = Image.open('assets/images/logo.png').convert('RGBA')
+          for density, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+              folder = root / ('mipmap-' + density)
+              folder.mkdir(parents=True, exist_ok=True)
+              icon = ImageOps.pad(logo, (size,size), color=(0,0,0,0), method=Image.Resampling.LANCZOS)
+              icon.save(folder / 'ic_launcher.png')
+          folder = root / 'drawable-xhdpi'
+          folder.mkdir(parents=True, exist_ok=True)
+          banner = Image.open('assets/tv_banner.png').convert('RGB')
+          ImageOps.pad(banner, (320,180), color=(10,10,10), method=Image.Resampling.LANCZOS).save(folder / 'tv_banner.png')
+          PY
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Generate translations
