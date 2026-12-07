@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 234 ANDROID
+// welcome_page.dart - BUILD 235 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -26,8 +26,9 @@ class _WState extends State<WelcomePage> {
   static const gold = Color(0xFFFFD700);
 
   String deviceId = '';
-  String fixedMac = '';
-  String msg = '';
+String fixedMac = '';
+String msg = '';
+String activationToken = '';
 
   bool loading = true;
 
@@ -108,10 +109,11 @@ class _WState extends State<WelcomePage> {
       return;
     }
 
-    setState(() {
-      loading = true;
-      msg = '';
-    });
+   setState(() {
+  loading = true;
+  msg = '';
+  activationToken = '';
+});
 
     try {
       final data = await supabase
@@ -124,22 +126,27 @@ class _WState extends State<WelcomePage> {
           .timeout(const Duration(seconds: 20));
 
       if (!mounted) return;
+if (data == null) {
+  await supabase.rpc(
+    'registar_pedido_ativacao',
+    params: {'p_mac': fixedMac},
+  ).timeout(const Duration(seconds: 20));
 
-      if (data == null) {
-        // Registar apenas um pedido; nunca autorizar pelo MAC.
-        await supabase.rpc(
-          'registar_pedido_ativacao',
-          params: {'p_mac': fixedMac},
-        ).timeout(const Duration(seconds: 20));
+  final confirmation = await supabase.rpc(
+    'obter_confirmacao_ativacao',
+  ).timeout(const Duration(seconds: 20));
 
-        if (!mounted) return;
+  if (!mounted) return;
 
-        setState(() {
-          loading = false;
-          msg = 'activationPending';
-        });
-        return;
-      }
+  setState(() {
+  activationToken = confirmation?.toString() ?? '';
+  loading = false;
+  msg = activationToken.isEmpty
+      ? 'retry'
+      : 'activationPending';
+});
+  return;
+}
 
       final mac = (data['mac_address'] ?? '').toString();
       final dns = (data['dns_url'] ?? '').toString();
@@ -398,8 +405,30 @@ class _WState extends State<WelcomePage> {
                         const Divider(color: Colors.white24),
                         const SizedBox(height: 20),
                       ],
-                      if (isAndroid)
-                        Text(t.sendMac, textAlign: TextAlign.center),
+         if (isAndroid)
+  Text(t.sendMac, textAlign: TextAlign.center),
+
+if (activationToken.isNotEmpty &&
+    msg == 'activationPending') ...[
+  const SizedBox(height: 16),
+  const Text(
+    'Activation Code',
+    style: TextStyle(
+      color: Colors.grey,
+      fontSize: 14,
+    ),
+  ),
+  const SizedBox(height: 8),
+  SelectableText(
+    activationToken,
+    textAlign: TextAlign.center,
+    style: const TextStyle(
+      color: gold,
+      fontSize: 18,
+      fontWeight: FontWeight.bold,
+    ),
+  ),
+],
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,
