@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 229 ANDROID
+// welcome_page.dart - BUILD 234 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -126,6 +126,14 @@ class _WState extends State<WelcomePage> {
       if (!mounted) return;
 
       if (data == null) {
+        // Registar apenas um pedido; nunca autorizar pelo MAC.
+        await supabase.rpc(
+          'registar_pedido_ativacao',
+          params: {'p_mac': fixedMac},
+        ).timeout(const Duration(seconds: 20));
+
+        if (!mounted) return;
+
         setState(() {
           loading = false;
           msg = 'activationPending';
