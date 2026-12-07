@@ -26,9 +26,9 @@ class _WState extends State<WelcomePage> {
   static const gold = Color(0xFFFFD700);
 
   String deviceId = '';
-String fixedMac = '';
-String msg = '';
-String activationToken = '';
+  String fixedMac = '';
+  String msg = '';
+  String activationToken = '';
 
   bool loading = true;
 
@@ -247,54 +247,6 @@ if (data == null) {
     }
   }
 
-  Future<void> _copyValue(
-    String value,
-  ) async {
-    if (value.isEmpty) return;
-
-    try {
-      await Clipboard.setData(
-        ClipboardData(text: value),
-      );
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context).copySuccess),
-          duration: const Duration(seconds: 2),
-          backgroundColor: const Color(0xFF333333),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context).error),
-        ),
-      );
-    }
-  }
-
-  Widget _copyButton(String value) {
-    return OutlinedButton.icon(
-      onPressed: value.isEmpty
-          ? null
-          : () => _copyValue(value),
-      icon: const Icon(Icons.copy, size: 17),
-      label: Text(AppLocalizations.of(context).copyMac),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: gold,
-        side: const BorderSide(color: gold),
-        padding: const EdgeInsets.symmetric(
-          horizontal: 22,
-          vertical: 12,
-        ),
-      ),
-    );
-  }
-
   KeyEventResult _onKey(
     FocusNode node,
     KeyEvent event,
@@ -343,145 +295,113 @@ if (data == null) {
       backgroundColor: const Color(0xFF0A0A0A),
       body: SafeArea(
         child: Focus(
-        focusNode: focusNode,
-        autofocus: true,
-        onKeyEvent: _onKey,
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: LanguageSelector(),
-                ),
-                Image.asset('assets/images/logo.png', height: 100, fit: BoxFit.contain),
-                const SizedBox(height: 12),
-                const Text(
-                  'TvAllStream',
-                  style: TextStyle(
-                    color: gold,
-                    fontSize: 40,
-                    fontWeight: FontWeight.bold,
+          focusNode: focusNode,
+          autofocus: true,
+          onKeyEvent: _onKey,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxHeight < 480;
+              final gap = compact ? 6.0 : 10.0;
+              return Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 16 : 24,
+                    vertical: gap,
                   ),
-                ),
-                const SizedBox(height: 10),
-                const SizedBox(height: 20),
-                Container(
-                  width: 550,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1A1A1A),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      if (isAndroid) ...[
-                        Text(
-                          t.deviceMac,
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SelectableText(
-                          fixedMac.isEmpty
-                              ? loading
-                                  ? t.loading
-                                  : t.error
-                              : fixedMac.toUpperCase(),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: gold,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        _copyButton(fixedMac),
-                        const SizedBox(height: 20),
-                        const Divider(color: Colors.white24),
-                        const SizedBox(height: 20),
-                      ],
-         if (isAndroid)
-  Text(t.sendMac, textAlign: TextAlign.center),
-
-if (activationToken.isNotEmpty &&
-    msg == 'activationPending') ...[
-  const SizedBox(height: 16),
-  const Text(
-    'Activation Code',
-    style: TextStyle(
-      color: Colors.grey,
-      fontSize: 14,
-    ),
-  ),
-  const SizedBox(height: 8),
-  SelectableText(
-    activationToken,
-    textAlign: TextAlign.center,
-    style: const TextStyle(
-      color: gold,
-      fontSize: 18,
-      fontWeight: FontWeight.bold,
-    ),
-  ),
-],
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: loading ? null : _go,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: gold,
-                            foregroundColor: Colors.black,
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 18,
-                            ),
-                          ),
-                          child: loading
-                              ? const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 3,
-                                  ),
-                                )
-                              : Text(
-                                  t.enter.toUpperCase(),
-                                  style: const TextStyle(
-                                    fontSize: 18,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                const Align(
+                                  alignment: Alignment.centerRight,
+                                  child: LanguageSelector(),
+                                ),
+                                Image.asset(
+                                  'assets/images/logo.png',
+                                  height: compact ? 40 : 64,
+                                  fit: BoxFit.contain,
+                                ),
+                                Text(
+                                  'TvAllStream',
+                                  style: TextStyle(
+                                    color: gold,
+                                    fontSize: compact ? 24 : 30,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                        ),
-                      ),
-                      if (msg.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            top: 16,
-                          ),
-                          child: Text(
-                            message,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
+                                SizedBox(height: gap),
+                                Container(
+                                  width: double.infinity,
+                                  padding: EdgeInsets.all(compact ? 10 : 16),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1A1A1A),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if (isAndroid) ...[
+                                        Text(t.deviceMac,
+                                          style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                                        SizedBox(height: gap),
+                                        Text(
+                                          fixedMac.isEmpty
+                                              ? (loading ? t.loading : t.error)
+                                              : fixedMac.toUpperCase(),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(color: gold, fontSize: compact ? 20 : 24,
+                                            fontWeight: FontWeight.bold),
+                                        ),
+                                        SizedBox(height: gap),
+                                        Text(t.sendMac, textAlign: TextAlign.center,
+                                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          'http://tvallstream.com',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(color: gold, fontSize: 14),
+                                        ),
+                                      ],
+                                      if (msg.isNotEmpty) ...[
+                                        SizedBox(height: gap),
+                                        Text(message, textAlign: TextAlign.center,
+                                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                    ],
+                        SizedBox(height: gap),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: loading ? null : _go,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: gold,
+                              foregroundColor: Colors.black,
+                              padding: EdgeInsets.symmetric(vertical: compact ? 10 : 14),
+                            ),
+                            child: loading
+                                ? const SizedBox(width: 22, height: 22,
+                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
+                                : Text(t.enter.toUpperCase(),
+                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
-              ],
-            ),
+              );
+            },
           ),
         ),
-      ),
       ),
     );
   }
