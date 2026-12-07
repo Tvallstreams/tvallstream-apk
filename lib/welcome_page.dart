@@ -242,7 +242,6 @@ class _WState extends State<WelcomePage> {
 
   Future<void> _copyValue(
     String value,
-    String label,
   ) async {
     if (value.isEmpty) return;
 
@@ -255,7 +254,7 @@ class _WState extends State<WelcomePage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(label == 'MAC' ? AppLocalizations.of(context).copySuccess : '$label ✓'),
+          content: Text(AppLocalizations.of(context).copySuccess),
           duration: const Duration(seconds: 2),
           backgroundColor: const Color(0xFF333333),
         ),
@@ -271,13 +270,13 @@ class _WState extends State<WelcomePage> {
     }
   }
 
-  Widget _copyButton(String label, String value) {
+  Widget _copyButton(String value) {
     return OutlinedButton.icon(
       onPressed: value.isEmpty
           ? null
-          : () => _copyValue(value, label),
+          : () => _copyValue(value),
       icon: const Icon(Icons.copy, size: 17),
-      label: Text(label == 'MAC' ? AppLocalizations.of(context).copyMac : 'UUID'),
+      label: Text(AppLocalizations.of(context).copyMac),
       style: OutlinedButton.styleFrom(
         foregroundColor: gold,
         side: const BorderSide(color: gold),
@@ -394,25 +393,13 @@ class _WState extends State<WelcomePage> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        _copyButton('MAC', fixedMac),
+                        _copyButton(fixedMac),
                         const SizedBox(height: 20),
                         const Divider(color: Colors.white24),
                         const SizedBox(height: 20),
                       ],
                       if (isAndroid)
                         Text(t.sendMac, textAlign: TextAlign.center),
-                      ExpansionTile(
-                        initiallyExpanded: false,
-                        title: const Text('UUID'),
-                        children: [
-                          SelectableText(
-                            deviceId.isEmpty ? t.loading : deviceId,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: gold),
-                          ),
-                          _copyButton('UUID', deviceId),
-                        ],
-                      ),
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,
