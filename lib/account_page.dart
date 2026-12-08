@@ -127,4 +127,21 @@ class _AccountPageState extends State<AccountPage> {
                         color: status == SubscriptionStatus.expired ? Colors.redAccent : gold,
                         fontWeight: FontWeight.bold)),
                     ])),
-                  SizedBox(height: ga
+                  SizedBox(height: gap),
+                  SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                    autofocus: true, onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.home), label: Text(t.home.toUpperCase()),
+                    style: ButtonStyle(backgroundColor: const WidgetStatePropertyAll(gold),
+                      foregroundColor: const WidgetStatePropertyAll(Colors.black),
+                      side: WidgetStateProperty.resolveWith<BorderSide>((states) => BorderSide(
+                        color: states.contains(WidgetState.focused) ? Colors.white : gold,
+                        width: states.contains(WidgetState.focused) ? 3 : 1))),
+                  )),
+                ]))),
+            ))),
+          ]);
+        })),
+      ),
+    );
+  }
+}
