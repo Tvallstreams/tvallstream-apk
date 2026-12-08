@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 241 ANDROID
+// home_page.dart - BUILD 242 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -49,7 +49,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const gold = Color(0xFFFFD700);
   static const darkGold = Color(0xFF92752D);
   static const background = Color(0xFF0A0A0A);
@@ -60,6 +60,7 @@ class _HomePageState extends State<HomePage> {
   DateTime _now = DateTime.now();
 
   bool _checking = false;
+  bool _connectionFailed = false;
   bool _authorized = false;
   bool _leaving = false;
   bool _opening = false;
@@ -68,6 +69,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _clockTimer = Timer.periodic(
       const Duration(seconds: 1),
@@ -157,12 +159,12 @@ class _HomePageState extends State<HomePage> {
         return false;
       }
 
-      setState(() => _authorized = true);
+      setState(() { _authorized = true; _connectionFailed = false; });
 
       return true;
     } catch (_) {
-      if (mounted) {
-        _invalidateLicense();
+      if (mounted && !_leaving) {
+        setState(() { _authorized = false; _connectionFailed = true; });
       }
 
       return false;
@@ -369,7 +371,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && !_leaving) {
+      unawaited(_checkLicense());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     _licenseTimer?.cancel();
     super.dispose();
@@ -501,7 +511,7 @@ class _HomePageState extends State<HomePage> {
                             icon: Icons.refresh,
                             large: false,
                              compact: narrow,
-                            onPressed: enabled ? _reload : null,
+                            onPressed: !_checking && !_opening && !_leaving ? _reload : null,
                           ),
                           _menuButton(
                             label: l10n.account.toUpperCase(),
@@ -542,7 +552,9 @@ class _HomePageState extends State<HomePage> {
                           Text(
                             _checking
                                 ? l10n.loading
-                                : _authorized
+                                : _connectionFailed
+                                    ? l10n.connectionError
+                                    : _authorized
                                     ? l10n.activated
                                     : l10n.activationPending,
                             style: TextStyle(
