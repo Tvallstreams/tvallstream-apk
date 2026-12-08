@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 238 ANDROID
+// dashboard_page.dart - BUILD 239 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -24,8 +24,6 @@ class _DState extends State<DashboardPage> {
   int page = 0;
   static const pageSize = 25;
   String query = '';
-  final searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode(skipTraversal: true);
   final FocusNode _searchButtonFocus = FocusNode();
   final FocusNode _homeFocus = FocusNode();
   DateTime _lastBack = DateTime.fromMillisecondsSinceEpoch(0);
@@ -99,7 +97,7 @@ class _DState extends State<DashboardPage> {
       if(mounted) _goBack();
     } finally { _checking = false; }
   }
-  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchFocus.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); searchCtrl.dispose(); super.dispose(); }
+  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<void> _loadTab(String t) async {
     if (!_authorized || _leaving || !mounted) return;
@@ -112,7 +110,7 @@ class _DState extends State<DashboardPage> {
     }
     setState(() {
       tab = t; loading = true;
-      selCat = 'all'; page = 0; query = ''; searchCtrl.clear();
+      selCat = 'all'; page = 0; query = '';
       _filteredCache = null; allItems = []; categories = []; loadError = '';
     });
     try {
@@ -229,17 +227,27 @@ class _DState extends State<DashboardPage> {
       }
     }
   }
+  Future<void> _openSearch() async {
+    if (_leaving || loading || ModalRoute.of(context)?.isCurrent != true) return;
+    final section = tab;
+    final l = AppLocalizations.of(context);
+    final result = await showDialog<String>(context: context, barrierDismissible: false,
+      builder: (_) => _TvSearchKeyboard(initial: query, title: l.search,
+        confirm: l.search, cancel: l.back));
+    if (!mounted || _leaving || tab != section || ModalRoute.of(context)?.isCurrent != true) return;
+    _lastBack = DateTime.now();
+    if (result != null) {
+      setState(() { query = result.trim(); selCat = 'all'; page = 0; _filteredCache = null; });
+      resetScroll();
+    }
+    _searchButtonFocus.requestFocus();
+  }
+
   void _handleBack() {
     if (!mounted || _leaving || _backProtected || ModalRoute.of(context)?.isCurrent != true) return;
     final now = DateTime.now();
     if (now.difference(_lastBack).inMilliseconds < 450) return;
     _lastBack = now;
-    if (_searchFocus.hasFocus || MediaQuery.viewInsetsOf(context).bottom > 0) {
-      _searchFocus.unfocus();
-      _homeFocus.requestFocus();
-      SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-      return;
-    }
     _returnHome();
   }
 
@@ -295,39 +303,12 @@ class _DState extends State<DashboardPage> {
           TextButton.icon(style: tvButtonStyle, focusNode: _homeFocus, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
           TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
           TextButton.icon(
-            focusNode: _searchButtonFocus,
-            style: tvButtonStyle,
-            onPressed: () {
-              _searchFocus.requestFocus();
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _searchFocus.hasFocus) {
-                  SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-                }
-              });
-            },
-            icon: const Icon(Icons.search), label: Text(l.search),
+            focusNode: _searchButtonFocus, style: tvButtonStyle,
+            onPressed: loading ? null : _openSearch,
+            icon: const Icon(Icons.search),
+            label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(query.isEmpty ? l.search : '${l.search}: $query', overflow: TextOverflow.ellipsis)),
           ),
-          SizedBox(width: compact ? 140 : 240, child: Shortcuts(
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.arrowUp): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.arrowDown): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.arrowLeft): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.arrowRight): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.select): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.gameButtonA): DoNothingAndStopPropagationIntent(),
-              SingleActivator(LogicalKeyboardKey.enter): DoNothingAndStopPropagationIntent(),
-            },
-            child: TextField(
-              focusNode: _searchFocus,
-              controller: searchCtrl,
-              decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true),
-              onSubmitted: (_) {
-                _searchFocus.unfocus();
-                _searchButtonFocus.requestFocus();
-              },
-              onChanged: (v) { setState(() { query = v; page = 0; _filteredCache = null; }); resetScroll(); },
-            ),
-          )),
           for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
             ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
         ]))),
@@ -452,5 +433,89 @@ class _SState extends State<SeriesPage>{
           })),
         ])),
     ));
+  }
+}
+// Integrated remote-control keyboard: no EditableText or Android IME.
+class _TvSearchKeyboard extends StatefulWidget {
+  final String initial, title, confirm, cancel;
+  const _TvSearchKeyboard({required this.initial, required this.title,
+    required this.confirm, required this.cancel});
+  @override State<_TvSearchKeyboard> createState() => _TvSearchKeyboardState();
+}
+class _TvSearchKeyboardState extends State<_TvSearchKeyboard> {
+  static const rows = <List<String>>[
+    ['1','2','3','4','5','6','7','8','9','0'],
+    ['Q','W','E','R','T','Y','U','I','O','P'],
+    ['A','S','D','F','G','H','J','K','L','Ç'],
+    ['Z','X','C','V','B','N','M','-','.','&'],
+    ['⌫','␣','×','✓'],
+  ];
+  final FocusNode _focus = FocusNode();
+  int r = 1, c = 0;
+  late String value = widget.initial;
+  bool _closing = false;
+  @override void dispose() { _focus.dispose(); super.dispose(); }
+  void _close([String? result]) {
+    if (_closing) return;
+    _closing = true;
+    Navigator.of(context).pop(result);
+  }
+  void _activate(String key) {
+    if (_closing) return;
+    if (key == '✓') { _close(value); return; }
+    setState(() {
+      if (key == '×') { value = ''; }
+      else if (key == '⌫') { if (value.isNotEmpty) value = String.fromCharCodes(value.runes.take(value.runes.length - 1)); }
+      else { value += key == '␣' ? ' ' : key; }
+    });
+  }
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    final k = event.logicalKey;
+    if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
+      if (event is KeyDownEvent) _close();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.gameButtonA || k == LogicalKeyboardKey.numpadEnter) {
+      if (event is KeyDownEvent) _activate(rows[r][c]);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+      if (event is KeyDownEvent || event is KeyRepeatEvent) {
+        setState(() {
+          if (k == LogicalKeyboardKey.arrowLeft) c = (c - 1).clamp(0, rows[r].length - 1).toInt();
+          if (k == LogicalKeyboardKey.arrowRight) c = (c + 1).clamp(0, rows[r].length - 1).toInt();
+          if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+            final old = rows[r].length;
+            r = (r + (k == LogicalKeyboardKey.arrowUp ? -1 : 1)).clamp(0, rows.length - 1).toInt();
+            c = ((c + 0.5) * rows[r].length / old).floor().clamp(0, rows[r].length - 1).toInt();
+          }
+        });
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+  @override Widget build(BuildContext context) {
+    const gold = Color(0xFFFFD700);
+    return Dialog(backgroundColor: const Color(0xFF101010), insetPadding: const EdgeInsets.all(12),
+      child: Focus(focusNode: _focus, autofocus: true, onKeyEvent: _key,
+        child: SizedBox(width: 620, child: Padding(padding: const EdgeInsets.all(12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(widget.title, style: const TextStyle(color: gold, fontSize: 18)),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(value.isEmpty ? '…' : value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, color: Colors.white))),
+            for (int y = 0; y < rows.length; y++) Row(children: [
+              for (int x = 0; x < rows[y].length; x++) Expanded(child: Padding(padding: const EdgeInsets.all(2), child: GestureDetector(
+                onTap: () { setState(() { r = y; c = x; }); _activate(rows[y][x]); },
+                child: Container(height: 34, alignment: Alignment.center,
+                  decoration: BoxDecoration(color: r == y && c == x ? gold : const Color(0xFF292929), borderRadius: BorderRadius.circular(5)),
+                  child: Text(rows[y][x] == '✓' ? widget.confirm : rows[y][x], maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: r == y && c == x ? Colors.black : Colors.white, fontWeight: FontWeight.bold))),
+              ))),
+            ]),
+            GestureDetector(onTap: () => _close(), child: Padding(padding: const EdgeInsets.only(top: 6), child: Text('BACK · ${widget.cancel}', style: const TextStyle(color: gold)))),
+          ]),
+        )),
+      ),
+    );
   }
 }
