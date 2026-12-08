@@ -1,4 +1,4 @@
-// account_page.dart - BUILD 229 ANDROID
+// account_page.dart - BUILD 242 ANDROID
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -21,24 +21,6 @@ class AccountPage extends StatelessWidget {
     final date = DateTime.tryParse(expireDate);
     if (date == null) return expireDate;
     return DateFormat.yMd(Localizations.localeOf(context).toString()).format(date);
-  }
-
-  Future<void> _copy(BuildContext context) async {
-    if (fixedMac.isEmpty) return;
-    try {
-      await Clipboard.setData(ClipboardData(text: fixedMac));
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(AppLocalizations.of(context).copySuccess),
-        backgroundColor: const Color(0xFF333333),
-        duration: const Duration(seconds: 2),
-      ));
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(AppLocalizations.of(context).error),
-      ));
-    }
   }
 
   @override
@@ -98,25 +80,11 @@ class AccountPage extends StatelessWidget {
                         Text(t.deviceMac, textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.grey, fontSize: 12)),
                         SizedBox(height: gap),
-                        SelectableText(fixedMac.isEmpty ? '—' : fixedMac.toUpperCase(),
+                        Text(fixedMac.isEmpty ? '—' : fixedMac.toUpperCase(),
                           textAlign: TextAlign.center,
                           style: TextStyle(color: gold, fontSize: compact ? 18 : 21,
                             fontWeight: FontWeight.bold)),
                         SizedBox(height: gap),
-                        OutlinedButton.icon(
-                          autofocus: fixedMac.isNotEmpty,
-                          onPressed: fixedMac.isEmpty ? null : () => _copy(context),
-                          icon: const Icon(Icons.copy, size: 18),
-                          label: Text(t.copyMac.toUpperCase()),
-                          style: ButtonStyle(
-                            foregroundColor: const WidgetStatePropertyAll(gold),
-                            backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) =>
-                              states.contains(WidgetState.focused) ? const Color(0xFF55461D) : null),
-                            side: WidgetStateProperty.resolveWith<BorderSide>((states) =>
-                              BorderSide(color: states.contains(WidgetState.focused) ? Colors.white : gold,
-                                width: states.contains(WidgetState.focused) ? 2 : 1)),
-                          ),
-                        ),
                         const Divider(color: Colors.white24),
                         Row(children: [
                           const Icon(Icons.calendar_month, color: gold, size: 22),
@@ -130,6 +98,7 @@ class AccountPage extends StatelessWidget {
                     ),
                     SizedBox(height: gap),
                     SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                      autofocus: true,
                       onPressed: () => Navigator.maybePop(context),
                       icon: const Icon(Icons.home),
                       label: Text(t.home.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)),
