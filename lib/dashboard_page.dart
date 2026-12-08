@@ -62,18 +62,36 @@ class _DState extends State<DashboardPage> {
   bool _checking = false;
   bool _leaving = false;
   bool _authorized = false;
+  final Stopwatch _licenseAge = Stopwatch();
+  String? _sessionUid;
+  bool _licenseUnavailable = false;
+
+  bool get _dateValid {
+    final expiry = DateTime.tryParse(widget.expireDate);
+    final now = DateTime.now();
+    return expiry != null && !DateTime(expiry.year, expiry.month, expiry.day)
+        .isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  Future<void> _retryLoad() async {
+    await _checkLicense();
+    if (mounted && _authorized && !_leaving && !_licenseUnavailable && !loading) {
+      await _loadTab(tab);
+    }
+  }
 
   @override void initState(){
     super.initState();
     tab = tabNames.contains(widget.initialSection) ? widget.initialSection : 'live';
     loadFavorites();
+    _sessionUid = Supabase.instance.client.auth.currentUser?.id;
     _start();
     _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
 
   }
   Future<void> _start() async {
     await _checkLicense();
-    if (!mounted || !_authorized || _leaving) return;
+    if (!mounted || !_authorized || _leaving || _licenseUnavailable) return;
     await _loadTab(tab);
     final id = widget.startupChannelId;
     if (id == null || !mounted || _leaving || !_authorized || allItems.isEmpty || tab != 'live' ||
@@ -104,21 +122,39 @@ class _DState extends State<DashboardPage> {
     try {
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
-      if(uid == null) { _goBack(); return; }
+      if(uid == null || uid != _sessionUid || !_dateValid) { _goBack(); return; }
       final row = await client.from('mac_users')
           .select('mac_address,dns_url,username,password,expire_date')
           .eq('auth_user_id', uid).maybeSingle()
           .timeout(const Duration(seconds: 15));
       if(!mounted || _leaving) return;
+      if(client.auth.currentUser?.id != uid) { _goBack(); return; }
       if(row == null || row['mac_address'] != widget.mac ||
           row['dns_url'] != widget.dnsUrl || row['username'] != widget.username ||
           row['password'] != widget.password || row['expire_date'] != widget.expireDate) {
         _goBack();
         return;
       }
-      _authorized = true;
+      final recovering = _licenseUnavailable;
+      _licenseAge..reset()..start();
+      setState(() { _authorized = true; _licenseUnavailable = false; });
+      if (recovering && allItems.isEmpty && !loading) {
+        unawaited(_loadTab(tab));
+      }
     } catch (_) {
-      if(mounted) _goBack();
+      if (!mounted || _leaving) return;
+      if (!_dateValid || Supabase.instance.client.auth.currentUser?.id != _sessionUid ||
+          (_authorized && _licenseAge.elapsed >= const Duration(minutes: 2))) {
+        _goBack();
+        return;
+      }
+      setState(() {
+        _licenseUnavailable = true;
+        if (allItems.isEmpty) {
+          loading = false;
+          loadError = 'Licenca: ligacao temporariamente indisponivel';
+        }
+      });
     } finally { _checking = false; }
   }
   @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
@@ -144,7 +180,7 @@ class _DState extends State<DashboardPage> {
   }
 
   Future<void> _loadTab(String t) async {
-    if (!_authorized || _leaving || !mounted) return;
+    if (!_authorized || _licenseUnavailable || _leaving || !mounted) return;
     final generation = ++_loadGeneration;
     bool active() => mounted && !_leaving && generation == _loadGeneration;
     String stage = 'categorias';
@@ -222,7 +258,7 @@ class _DState extends State<DashboardPage> {
   bool get _backProtected => _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
 
   Future<void> _open(dynamic it) async {
-    if(!_authorized || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
+    if(!_authorized || _licenseUnavailable || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
     final previousFocus = FocusManager.instance.primaryFocus;
     _openingContent = true;
     try {
@@ -356,7 +392,7 @@ class _DState extends State<DashboardPage> {
       }, child: FocusTraversalGroup(child: Column(children: [
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Padding(padding: const EdgeInsets.all(4), child: Row(children: [
           TextButton.icon(style: tvButtonStyle, focusNode: _homeFocus, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
-          TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
+          TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : _retryLoad, icon: const Icon(Icons.refresh), label: Text(l.reload)),
           TextButton.icon(
             focusNode: _searchButtonFocus, style: tvButtonStyle,
             onPressed: loading ? null : _openSearch,
@@ -378,7 +414,7 @@ class _DState extends State<DashboardPage> {
           Expanded(child: Column(children: [
             Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
-            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
+            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: _retryLoad, child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
               controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
               itemBuilder: (context, i) {
