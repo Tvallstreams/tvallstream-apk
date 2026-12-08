@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 230 ANDROID
+// home_page.dart - BUILD 237 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -61,6 +61,7 @@ class _HomePageState extends State<HomePage> {
   bool _authorized = false;
   bool _leaving = false;
   bool _opening = false;
+  bool _exitDialogOpen = false;
 
   @override
   void initState() {
@@ -217,40 +218,48 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _exit() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final l10n = AppLocalizations.of(dialogContext);
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1A1A1A),
-          title: Text(
-            l10n.exitConfirm,
-            style: const TextStyle(color: gold),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, false);
-              },
-              child: Text(l10n.cancel),
+    if (!mounted || _leaving || _opening || _exitDialogOpen ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    _exitDialogOpen = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          final l10n = AppLocalizations.of(dialogContext);
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1A1A1A),
+            title: Text(
+              l10n.exitConfirm,
+              style: const TextStyle(color: gold),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: gold,
-                foregroundColor: Colors.black,
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                },
+                child: Text(l10n.cancel),
               ),
-              onPressed: () {
-                Navigator.pop(dialogContext, true);
-              },
-              child: Text(l10n.exit),
-            ),
-          ],
-        );
-      },
-    );
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  Navigator.pop(dialogContext, true);
+                },
+                child: Text(l10n.exit),
+              ),
+            ],
+          );
+        },
+      );
 
-    if (confirmed == true && mounted) {
-      await SystemNavigator.pop();
+      if (confirmed == true && mounted && !_leaving &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        await SystemNavigator.pop();
+      }
+    } finally {
+      _exitDialogOpen = false;
     }
   }
 
@@ -365,7 +374,17 @@ class _HomePageState extends State<HomePage> {
     final enabled =
         _authorized && !_checking && !_opening && !_leaving;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _exit();
+      },
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): _exit,
+          const SingleActivator(LogicalKeyboardKey.goBack, includeRepeats: false): _exit,
+        },
+        child: Scaffold(
       backgroundColor: background,
       body: SafeArea(
         child: LayoutBuilder(
@@ -534,6 +553,8 @@ class _HomePageState extends State<HomePage> {
               ),
             );
           },
+        ),
+      ),
         ),
       ),
     );
