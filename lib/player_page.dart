@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 232 ANDROID
+// player_page.dart - BUILD 240 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -103,6 +103,8 @@ class _PState extends State<PlayerPage> {
   Future<void> _leave() async {
     if (_leaving) return;
     _leaving = true;
+    _reconnectTimer?.cancel();
+    _watchdog?.cancel();
     _controlsTimer?.cancel();
     if (mounted) Navigator.of(context).pop(isLive && widget.channelAt != null ? _channelIndex : null);
   }
@@ -179,6 +181,46 @@ class _PState extends State<PlayerPage> {
     if (mounted) setState(() => immersive = next);
   }
 
+  Timer? _watchdog;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
+  bool _userPaused = false;
+  bool _completed = false;
+  Duration _resumePosition = Duration.zero;
+  final Stopwatch _progressClock = Stopwatch()..start();
+  final Stopwatch _stableClock = Stopwatch();
+
+  void _watchPlayback() {
+    if (!mounted || _leaving || loading || _dialogOpen || _zapping ||
+        _userPaused || _completed ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    if (failed) {
+      if (playbackError != 'INVALID_URL') _scheduleReconnect();
+      return;
+    }
+    if (_progressClock.elapsed >= const Duration(seconds: 20)) {
+      _stableClock.stop();
+      _stableClock.reset();
+      setState(() { failed = true; playbackError = 'TIMEOUT'; });
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    if (_reconnectTimer != null || _reconnectAttempts >= 3 ||
+        _leaving || _userPaused || _completed) return;
+    final attempt = generation;
+    const delays = [3, 5, 10];
+    _reconnectTimer = Timer(Duration(seconds: delays[_reconnectAttempts]), () {
+      _reconnectTimer = null;
+      if (!mounted || _leaving || generation != attempt || !failed ||
+          _dialogOpen || _userPaused || _completed ||
+          ModalRoute.of(context)?.isCurrent != true) return;
+      _reconnectAttempts++;
+      unawaited(_start(recovery: true));
+    });
+  }
+
   int generation = 0;
 
   String playbackError = '';
@@ -195,6 +237,7 @@ class _PState extends State<PlayerPage> {
     _channel = LiveChannel(title: widget.title, url: widget.url, urlAlt: widget.urlAlt);
     HardwareKeyboard.instance.addHandler(_observeKey);
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    _watchdog = Timer.periodic(const Duration(seconds: 1), (_) => _watchPlayback());
     _start();
   }
 
@@ -257,7 +300,19 @@ class _PState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _start({bool zapping = false}) async {
+  Future<void> _start({bool zapping = false, bool recovery = false}) async {
+    if (!mounted || _leaving) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    if (!recovery) {
+      _reconnectAttempts = 0;
+      _resumePosition = Duration.zero;
+    }
+    _userPaused = false;
+    _completed = false;
+    _stableClock.stop();
+    _stableClock.reset();
+    _progressClock.reset();
     _controlsTimer?.cancel();
     final attempt = ++generation;
 
@@ -313,6 +368,7 @@ class _PState extends State<PlayerPage> {
 
         bool active() =>
             mounted &&
+            !_leaving &&
             attempt == generation &&
             identical(player, p);
 
@@ -336,6 +392,16 @@ class _PState extends State<PlayerPage> {
               ready.complete();
             }
 
+            if (value != position) {
+              _progressClock.reset();
+              if (!loading && !failed && !_userPaused) {
+                if (!isLive && value > Duration.zero) _resumePosition = value;
+                if (!_stableClock.isRunning) _stableClock.start();
+                if (_stableClock.elapsed >= const Duration(seconds: 60)) {
+                  _reconnectAttempts = 0;
+                }
+              }
+            }
             position = value;
             final now = DateTime.now();
             if (now.difference(_lastPositionUpdate).inMilliseconds >= 250) {
@@ -355,6 +421,20 @@ class _PState extends State<PlayerPage> {
           }),
         );
 
+        subscriptions.add(p.stream.completed.listen((value) {
+          if (!active() || opening || !value) return;
+          if (!isLive && duration > Duration.zero &&
+              position >= duration - const Duration(seconds: 3)) {
+            _completed = true;
+            _reconnectTimer?.cancel();
+            _reconnectTimer = null;
+          } else if (!_userPaused) {
+            _stableClock.stop();
+            _stableClock.reset();
+            setState(() { failed = true; playbackError = 'CONNECTION'; });
+          }
+        }));
+
         subscriptions.add(
           p.stream.error.listen((error) {
             if (!active()) return;
@@ -366,6 +446,9 @@ class _PState extends State<PlayerPage> {
                 );
               }
             } else {
+              if (_completed || _userPaused) return;
+              _stableClock.stop();
+              _stableClock.reset();
               setState(() {
                 failed = true;
                 loading = false;
@@ -397,9 +480,15 @@ class _PState extends State<PlayerPage> {
 
         if (!active()) return;
 
-        opening = false;
-
         await p.setVolume(volume);
+        if (recovery && !isLive && _resumePosition > Duration.zero && active()) {
+          final target = _resumePosition;
+          try {
+            await p.seek(target).timeout(const Duration(seconds: 10));
+          } catch (_) { /* Stream may not support seeking. */ }
+        }
+        opening = false;
+        _progressClock.reset();
 
         if (!active()) return;
 
@@ -455,13 +544,20 @@ class _PState extends State<PlayerPage> {
 
     try {
       if (playing) {
+        _userPaused = true;
+        _stableClock.stop();
+        _stableClock.reset();
         await p.pause();
       } else {
+        _userPaused = false;
+        _completed = false;
+        _progressClock.reset();
         await p.play();
       }
     } catch (_) {
       if (!mounted || !identical(player, p)) return;
 
+      _userPaused = false;
       setState(() {
         failed = true;
         playbackError = 'PLAYBACK';
@@ -598,6 +694,8 @@ class _PState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    _watchdog?.cancel();
+    _reconnectTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_observeKey);
     _controlsTimer?.cancel();
     _channelNameTimer?.cancel();
