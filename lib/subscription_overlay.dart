@@ -6,8 +6,9 @@ import 'package:flutter/material.dart';
 class SubscriptionOverlay extends StatelessWidget {
   final Widget child;
   final int? warningDays;
+  final bool expired;
 
-  const SubscriptionOverlay({super.key, required this.child, this.warningDays});
+  const SubscriptionOverlay({super.key, required this.child, this.warningDays, this.expired = false});
 
   static const gold = Color(0xFFFFD700);
 
@@ -32,6 +33,7 @@ class SubscriptionOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (expired) return _expiredScreen(context);
     final days = warningDays;
     return Stack(
       fit: StackFit.expand,
@@ -55,6 +57,58 @@ class SubscriptionOverlay extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+
+  List<String> _expiredMessages(Locale locale) {
+    switch (locale.languageCode) {
+      case 'pt': return ['SUBSCRIÇÃO EXPIRADA', 'A sua subscrição terminou.', 'Contacte o administrador para renovar.', 'A aguardar renovação automática…'];
+      case 'es': return ['SUSCRIPCIÓN VENCIDA', 'Su suscripción ha vencido.', 'Contacte con el administrador para renovar.', 'Esperando la renovación automática…'];
+      case 'fr': return ['ABONNEMENT EXPIRÉ', 'Votre abonnement a expiré.', 'Contactez votre administrateur pour renouveler.', 'En attente du renouvellement automatique…'];
+      case 'de': return ['ABONNEMENT ABGELAUFEN', 'Ihr Abonnement ist abgelaufen.', 'Wenden Sie sich zur Verlängerung an den Administrator.', 'Automatische Verlängerung wird erwartet…'];
+      case 'it': return ['ABBONAMENTO SCADUTO', 'Il suo abbonamento è scaduto.', 'Contatti l’amministratore per il rinnovo.', 'In attesa del rinnovo automatico…'];
+      case 'nl': return ['ABONNEMENT VERLOPEN', 'Uw abonnement is verlopen.', 'Neem contact op met de beheerder om te verlengen.', 'Wachten op automatische verlenging…'];
+      default: return ['SUBSCRIPTION EXPIRED', 'Your subscription has expired.', 'Contact your administrator to renew.', 'Waiting for automatic renewal…'];
+    }
+  }
+
+  // Do not mount the navigation subtree while expired. Its routes and
+  // playback widgets are disposed, rather than merely covered by a banner.
+  Widget _expiredScreen(BuildContext context) {
+    final messages = _expiredMessages(Localizations.localeOf(context));
+    return Material(
+      color: const Color(0xFF0A0A0A),
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 650),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset('assets/images/logo.png', width: 72, height: 72, fit: BoxFit.contain),
+                  const Text('TVAllstream', style: TextStyle(color: gold, fontSize: 24, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  const Icon(Icons.event_busy, color: gold, size: 42),
+                  const SizedBox(height: 12),
+                  Text(messages[0], textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent, fontSize: 24, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  Text(messages[1], textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 18)),
+                  const SizedBox(height: 8),
+                  Text(messages[2], textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                  const SizedBox(height: 20),
+                  const Divider(color: Color(0xFF665522)),
+                  const SizedBox(height: 12),
+                  const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: gold, strokeWidth: 2)),
+                  const SizedBox(height: 12),
+                  Text(messages[3], textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 15)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
