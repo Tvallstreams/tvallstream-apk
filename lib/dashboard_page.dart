@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 242 ANDROID
+// dashboard_page.dart - BUILD 243 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -59,6 +59,8 @@ class _DState extends State<DashboardPage> {
   String loadError = '';
   int _loadGeneration = 0;
   Timer? _licenseTimer;
+  Timer? _contentTimer;
+  bool _refreshing = false;
   bool _checking = false;
   bool _leaving = false;
   bool _authorized = false;
@@ -76,7 +78,7 @@ class _DState extends State<DashboardPage> {
   Future<void> _retryLoad() async {
     await _checkLicense();
     if (mounted && _authorized && !_leaving && !_licenseUnavailable && !loading) {
-      await _loadTab(tab);
+      await _loadTab(tab, background: allItems.isNotEmpty);
     }
   }
 
@@ -87,6 +89,11 @@ class _DState extends State<DashboardPage> {
     _sessionUid = Supabase.instance.client.auth.currentUser?.id;
     _start();
     _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
+    _contentTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (!mounted || _leaving || _checking || loading || _refreshing ||
+          _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
+      unawaited(_loadTab(tab, background: true));
+    });
 
   }
   Future<void> _start() async {
@@ -138,7 +145,7 @@ class _DState extends State<DashboardPage> {
       final recovering = _licenseUnavailable;
       _licenseAge..reset()..start();
       setState(() { _authorized = true; _licenseUnavailable = false; });
-      if (recovering && allItems.isEmpty && !loading) {
+      if (recovering && allItems.isEmpty && !loading && !_refreshing) {
         unawaited(_loadTab(tab));
       }
     } catch (_) {
@@ -157,7 +164,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -179,16 +186,19 @@ class _DState extends State<DashboardPage> {
     }
   }
 
-  Future<void> _loadTab(String t) async {
+  Future<void> _loadTab(String t, {bool background = false}) async {
     if (!_authorized || _licenseUnavailable || _leaving || !mounted) return;
+    if (background && (_refreshing || loading || t != tab)) return;
+    _refreshing = background;
     final generation = ++_loadGeneration;
-    bool active() => mounted && !_leaving && generation == _loadGeneration;
+    bool active() => mounted && !_leaving && generation == _loadGeneration &&
+        _authorized && Supabase.instance.client.auth.currentUser?.id == _sessionUid;
     String stage = 'categorias';
     void fail(String message) {
       if (!active()) return;
       setState(() { loading = false; loadError = message; });
     }
-    setState(() {
+    if (!background) setState(() {
       tab = t; loading = true;
       selCat = 'all'; page = 0; query = '';
       _filteredCache = null; allItems = []; categories = []; loadError = '';
@@ -227,17 +237,28 @@ class _DState extends State<DashboardPage> {
         warning = 'Categorias: falha de carregamento';
       }
       if (!active()) return;
+      if (background && (_openingContent || ModalRoute.of(context)?.isCurrent != true)) return;
+      if (background && warning.isNotEmpty) { fail(warning); return; }
       setState(() {
         _filteredCache = null; categories = cats; allItems = decoded; loading = false;
+        if (background && selCat != 'all' && selCat != 'favorites' &&
+            !cats.any((c) => c['category_id'].toString() == selCat)) {
+          selCat = 'all'; page = 0;
+        }
+        if (background) {
+          final count = filtered.length;
+          page = page.clamp(0, count == 0 ? 0 : (count - 1) ~/ pageSize).toInt();
+        }
         loadError = decoded.isEmpty ? 'API: lista de conteudos vazia${warning.isEmpty ? '' : ' | $warning'}' : warning;
       });
-      if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
+      if (!background && scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
     } on TimeoutException { fail('$stage: tempo de espera excedido'); }
       on HandshakeException { fail('$stage: erro TLS/certificado'); }
       on SocketException { fail('$stage: erro de rede/DNS'); }
       on http.ClientException { fail('$stage: falha de comunicacao HTTP'); }
       on FormatException { fail('$stage: resposta ou endereco invalido'); }
       catch (_) { fail('$stage: erro inesperado'); }
+      finally { if (generation == _loadGeneration) _refreshing = false; }
   }
 
   List? _filteredCache;
