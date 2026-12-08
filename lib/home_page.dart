@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 237 ANDROID
+// home_page.dart - BUILD 241 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -28,6 +28,7 @@ class HomePage extends StatefulWidget {
   ) onOpenAccount;
 
   final VoidCallback onLicenseInvalid;
+  final bool autoOpenLive;
 
   const HomePage({
     super.key,
@@ -41,6 +42,7 @@ class HomePage extends StatefulWidget {
     required this.onOpenSection,
     required this.onOpenAccount,
     required this.onLicenseInvalid,
+    this.autoOpenLive = false,
   });
 
   @override
@@ -82,7 +84,12 @@ class _HomePageState extends State<HomePage> {
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkLicense();
+      if (!mounted) return;
+      if (widget.autoOpenLive) {
+        _openSection('live');
+      } else {
+        _checkLicense();
+      }
     });
   }
 
