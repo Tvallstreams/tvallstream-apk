@@ -1,6 +1,8 @@
-// welcome_page.dart - BUILD 242 ANDROID
+// welcome_page.dart - BUILD 243 ANDROID
 
 import 'dart:io';
+import 'dart:async';
+import 'subscription_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -30,6 +32,7 @@ class _WState extends State<WelcomePage> {
   String msg = '';
   String activationToken = '';
 
+  Timer? _renewalTimer;
   bool loading = true;
   static bool _startupConsumed = false;
 
@@ -118,6 +121,33 @@ class _WState extends State<WelcomePage> {
 });
 
     try {
+      _renewalTimer?.cancel();
+      if (supabase.auth.currentUser?.id != deviceId) {
+        deviceId = '';
+        await _prepare();
+        return;
+      }
+      final state = await const SubscriptionService().check(fixedMac: fixedMac);
+      if (!mounted) return;
+      if (supabase.auth.currentUser?.id != deviceId) {
+        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        return;
+      }
+      if (state.status == SubscriptionStatus.expired) {
+        setState(() { loading = false; msg = 'subscriptionExpired'; });
+        _renewalTimer = Timer(const Duration(seconds: 60), () {
+          if (mounted && !loading) unawaited(_go(confirmRecovery: false));
+        });
+        return;
+      }
+      if (state.status == SubscriptionStatus.unavailable ||
+          state.status == SubscriptionStatus.invalid) {
+        setState(() {
+          loading = false;
+          msg = state.status == SubscriptionStatus.invalid ? 'error' : 'connectionError';
+        });
+        return;
+      }
       final data = await supabase
           .from('mac_users')
           .select(
@@ -129,6 +159,10 @@ class _WState extends State<WelcomePage> {
 
       if (!mounted) return;
 if (data == null) {
+  if (state.status != SubscriptionStatus.unlinked) {
+    setState(() { loading = false; msg = 'connectionError'; });
+    return;
+  }
   await supabase.rpc(
     'registar_pedido_ativacao',
     params: {'p_mac': fixedMac},
@@ -306,6 +340,7 @@ if (data == null) {
 
   @override
   void dispose() {
+    _renewalTimer?.cancel();
     focusNode.dispose();
     super.dispose();
   }
@@ -314,7 +349,17 @@ if (data == null) {
   Widget build(BuildContext context) {
     final isAndroid = Platform.isAndroid;
     final t = AppLocalizations.of(context);
+    final expiredMessage = switch (Localizations.localeOf(context).languageCode) {
+      'pt' => 'A sua subscrição expirou. Contacte o administrador para renovar.',
+      'es' => 'Su suscripción ha vencido. Contacte con el administrador para renovar.',
+      'fr' => 'Votre abonnement a expiré. Contactez votre administrateur pour renouveler.',
+      'de' => 'Ihr Abonnement ist abgelaufen. Wenden Sie sich zur Verlängerung an den Administrator.',
+      'it' => 'Il suo abbonamento è scaduto. Contatti l’amministratore per il rinnovo.',
+      'nl' => 'Uw abonnement is verlopen. Neem contact op met de beheerder om te verlengen.',
+      _ => 'Your subscription has expired. Contact your administrator to renew.',
+    };
     final message = switch (msg) {
+      'subscriptionExpired' => expiredMessage,
       'loading' => t.loading,
       'connectionError' => t.connectionError,
       'activationPending' => t.activationPending,
@@ -388,7 +433,7 @@ if (data == null) {
                                             fontWeight: FontWeight.bold),
                                         ),
                                         SizedBox(height: gap),
-                                        Text(t.sendMac, textAlign: TextAlign.center,
+                                        if (msg != 'subscriptionExpired') Text(t.sendMac, textAlign: TextAlign.center,
                                           style: const TextStyle(color: Colors.white70, fontSize: 13)),
                                         const SizedBox(height: 4),
                                         const Text(
@@ -400,7 +445,7 @@ if (data == null) {
                                       if (msg.isNotEmpty) ...[
                                         SizedBox(height: gap),
                                         Text(message, textAlign: TextAlign.center,
-                                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                          style: TextStyle(color: msg == 'subscriptionExpired' ? Colors.redAccent : Colors.white70, fontSize: 13)),
                                       ],
                                     ],
                                   ),
