@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 239 ANDROID
+// dashboard_page.dart - BUILD 241 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -15,7 +15,8 @@ class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
   final String initialSection;
   final bool fromHome;
-  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false});
+  final String? startupChannelId;
+  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false, this.startupChannelId});
   @override State<DashboardPage> createState()=> _DState();
 }
 
@@ -72,8 +73,31 @@ class _DState extends State<DashboardPage> {
   }
   Future<void> _start() async {
     await _checkLicense();
-    if(mounted && _authorized && !_leaving) await _loadTab(tab);
+    if (!mounted || !_authorized || _leaving) return;
+    await _loadTab(tab);
+    final id = widget.startupChannelId;
+    if (id == null || !mounted || _leaving || !_authorized || tab != 'live' ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    final index = allItems.indexWhere((item) => _liveId(item) == id);
+    if (index < 0) {
+      _returnHome();
+      return;
+    }
+    final item = allItems[index];
+    setState(() { selCat = 'all'; query = ''; page = index ~/ pageSize; _filteredCache = null; });
+    await _open(item);
   }
+
+  String _liveId(dynamic item) => (item['stream_id'] ?? item['id'] ?? '').toString();
+
+  Future<void> _saveLastLive(String key, String id) async {
+    if (id.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, id);
+    } catch (_) { /* Local preferences unavailable. */ }
+  }
+
   Future<void> _checkLicense() async {
     if(_checking || _leaving || !mounted) return;
     _checking = true;
@@ -187,10 +211,18 @@ class _DState extends State<DashboardPage> {
       final channels = List<dynamic>.of(filtered);
       final initial = channels.indexOf(it);
       if (initial < 0) return;
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      final storageKey = 'last_live_v1_${uid}_${widget.mac}';
       final last = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => PlayerPage(
         title: it['name'] ?? 'Canal', url: _urlLive(it),
         urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live',
         channelCount: channels.length, initialChannelIndex: initial,
+        onLiveChannelReady: (index) {
+          if (uid == null || !mounted || _leaving || !_authorized ||
+              Supabase.instance.client.auth.currentUser?.id != uid ||
+              index < 0 || index >= channels.length) return;
+          unawaited(_saveLastLive(storageKey, _liveId(channels[index])));
+        },
         channelAt: (index) {
           final channel = channels[index];
           return LiveChannel(title: (channel['name'] ?? 'Canal').toString(),
