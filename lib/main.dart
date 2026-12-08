@@ -94,6 +94,7 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
   bool _foreground = true;
   int _generation = 0;
   int? _days;
+  bool _expired = false;
   String? _uid;
 
   @override
@@ -107,6 +108,7 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
         _uid = uid;
         _generation++;
         _clear();
+        if (mounted) setState(() => _expired = false);
         unawaited(_check());
       }
     });
@@ -117,6 +119,12 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
   void _clear() {
     _hide?.cancel();
     if (mounted && _days != null) setState(() => _days = null);
+  }
+
+  void _setExpired(bool value) {
+    if (!mounted) return;
+    if (value) _clear();
+    if (_expired != value) setState(() => _expired = value);
   }
 
   @override
@@ -142,24 +150,36 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
       if (!current() || mac == null || mac.isEmpty) return;
       final result = await _service.check(fixedMac: mac);
       if (!current()) return;
+      if (result.status == SubscriptionStatus.expired) {
+        _setExpired(true);
+        return;
+      }
       if (result.status != SubscriptionStatus.active) {
+        if (result.status == SubscriptionStatus.unlinked ||
+            result.status == SubscriptionStatus.invalid) {
+          _setExpired(false);
+        }
         _clear();
         return;
       }
       final provider = await _service.checkProvider(fixedMac: mac);
       if (!current()) return;
-      if (provider.status == ProviderStatus.expired ||
-          provider.status == ProviderStatus.rejected) {
+      if (provider.status == ProviderStatus.expired) {
+        _setExpired(true);
+        return;
+      }
+      if (provider.status == ProviderStatus.rejected) {
         _clear();
         return;
       }
+      if (_expired && provider.status != ProviderStatus.active) return;
       int? days = result.daysRemaining;
       final expiry = provider.expiresAt;
       if (provider.status == ProviderStatus.active && expiry != null) {
         final now = DateTime.now();
         final localExpiry = expiry.toLocal();
         if (!now.isBefore(localExpiry)) {
-          _clear();
+          _setExpired(true);
           return;
         }
         // Calendar days, independent of daylight-saving transitions.
@@ -168,6 +188,7 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
             now.day)).inDays;
         if (days == null || providerDays < days) days = providerDays;
       }
+      if (provider.status == ProviderStatus.active) _setExpired(false);
       if (days == null || days < 0 || days > 3) {
         _clear();
         return;
@@ -201,6 +222,6 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
 
   @override
   Widget build(BuildContext context) => SubscriptionOverlay(
-    warningDays: _days, child: widget.child,
+    warningDays: _days, expired: _expired, child: widget.child,
   );
 }
