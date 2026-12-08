@@ -95,6 +95,7 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
   int _generation = 0;
   int? _days;
   bool _expired = false;
+  bool _renewed = false;
   String? _uid;
 
   @override
@@ -118,7 +119,9 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
 
   void _clear() {
     _hide?.cancel();
-    if (mounted && _days != null) setState(() => _days = null);
+    if (mounted && (_days != null || _renewed)) {
+      setState(() { _days = null; _renewed = false; });
+    }
   }
 
   void _setExpired(bool value) {
@@ -188,7 +191,13 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
             now.day)).inDays;
         if (days == null || providerDays < days) days = providerDays;
       }
-      if (provider.status == ProviderStatus.active) _setExpired(false);
+      if (provider.status == ProviderStatus.active && _expired) {
+        _clear();
+        setState(() { _expired = false; _renewed = true; });
+        _hide = Timer(const Duration(seconds: 10), _clear);
+        return;
+      }
+      if (_renewed) return;
       if (days == null || days < 0 || days > 3) {
         _clear();
         return;
@@ -222,6 +231,7 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
 
   @override
   Widget build(BuildContext context) => SubscriptionOverlay(
-    warningDays: _days, expired: _expired, child: widget.child,
+    warningDays: _days, expired: _expired, renewed: _renewed,
+    child: widget.child,
   );
 }
