@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 236 ANDROID
+// welcome_page.dart - BUILD 241 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -31,6 +31,7 @@ class _WState extends State<WelcomePage> {
   String activationToken = '';
 
   bool loading = true;
+  static bool _startupConsumed = false;
 
   @override
   void initState() {
@@ -184,6 +185,18 @@ if (data == null) {
         return;
       }
 
+      // Consume the saved channel only on the first authorized app entry.
+      String? startupChannelId;
+      if (Platform.isAndroid && !_startupConsumed) {
+        _startupConsumed = true;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          startupChannelId = prefs.getString('last_live_v1_${authId}_$mac');
+          if (startupChannelId?.isEmpty == true) startupChannelId = null;
+        } catch (_) { /* Local preferences unavailable. */ }
+      }
+      if (!mounted || supabase.auth.currentUser?.id != authId) return;
+
       navigator.pushReplacement<void, void>(
         MaterialPageRoute<void>(
           builder: (_) => Platform.isAndroid
@@ -195,7 +208,10 @@ if (data == null) {
                   username: user,
                   password: pass,
                   expireDate: exp,
+                  autoOpenLive: startupChannelId != null,
                   onOpenSection: (homeContext, section) async {
+                    final restoreId = section == 'live' ? startupChannelId : null;
+                    startupChannelId = null;
                     await Navigator.of(homeContext).push<void>(
                       MaterialPageRoute<void>(
                         builder: (_) => DashboardPage(
@@ -206,6 +222,7 @@ if (data == null) {
                           expireDate: exp,
                           initialSection: section,
                           fromHome: true,
+                          startupChannelId: restoreId,
                         ),
                       ),
                     );
