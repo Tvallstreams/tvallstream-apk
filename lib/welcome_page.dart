@@ -102,11 +102,20 @@ class _WState extends State<WelcomePage> {
         loading = false;
         msg = 'connectionError';
       });
+      _scheduleRetry();
     }
+  }
+
+  void _scheduleRetry() {
+    _renewalTimer?.cancel();
+    _renewalTimer = Timer(const Duration(seconds: 60), () {
+      if (mounted && !loading) unawaited(_go(confirmRecovery: false));
+    });
   }
 
   Future<void> _go({bool confirmRecovery = true}) async {
     if (loading) return;
+    _renewalTimer?.cancel();
 
     if (deviceId.isEmpty || fixedMac.isEmpty) {
       setState(() => loading = true);
@@ -135,9 +144,7 @@ class _WState extends State<WelcomePage> {
       }
       if (state.status == SubscriptionStatus.expired) {
         setState(() { loading = false; msg = 'subscriptionExpired'; });
-        _renewalTimer = Timer(const Duration(seconds: 60), () {
-          if (mounted && !loading) unawaited(_go(confirmRecovery: false));
-        });
+        _scheduleRetry();
         return;
       }
       if (state.status == SubscriptionStatus.unavailable ||
@@ -146,6 +153,7 @@ class _WState extends State<WelcomePage> {
           loading = false;
           msg = state.status == SubscriptionStatus.invalid ? 'error' : 'connectionError';
         });
+        if (state.status == SubscriptionStatus.unavailable) _scheduleRetry();
         return;
       }
       final data = await supabase
@@ -161,6 +169,7 @@ class _WState extends State<WelcomePage> {
 if (data == null) {
   if (state.status != SubscriptionStatus.unlinked) {
     setState(() { loading = false; msg = 'connectionError'; });
+    _scheduleRetry();
     return;
   }
   await supabase.rpc(
@@ -310,6 +319,7 @@ if (data == null) {
         loading = false;
         msg = 'connectionError';
       });
+      _scheduleRetry();
     }
   }
 
