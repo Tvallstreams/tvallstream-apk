@@ -1,10 +1,10 @@
 
-name: Build TVAllstream Android 237
+name: Build TVAllstream Android 238
 
 on:
   workflow_dispatch:
   push:
-    branches: [build-237-android]
+    branches: [build-238-android]
     paths:
       - '.github/workflows/build_apk.yml'
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-237-android'
+    if: github.ref == 'refs/heads/build-238-android'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -186,7 +186,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
-          flutter build apk --release --build-number=237 --build-name=1.0.237 --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build apk --release --build-number=238 --build-name=1.0.238 --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Sign and verify APK
         env:
@@ -207,9 +207,9 @@ jobs:
           tools=$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -x "$tools"
           mkdir -p dist
-          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-237-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
-          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-237-ANDROID-TEST-01.apk
-          "$tools" verify --print-certs dist/TVAllstream-BUILD-237-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
+          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-238-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
+          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-238-ANDROID-TEST-01.apk
+          "$tools" verify --print-certs dist/TVAllstream-BUILD-238-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
 
       - name: Verify APK version
         run: |
@@ -217,16 +217,16 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           aapt=$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)
           test -x "$aapt"
-          package_info=$("$aapt" dump badging dist/TVAllstream-BUILD-237-ANDROID-TEST-01.apk | sed -n '/^package:/p')
+          package_info=$("$aapt" dump badging dist/TVAllstream-BUILD-238-ANDROID-TEST-01.apk | sed -n '/^package:/p')
           echo "$package_info"
           printf '%s\n' "$package_info" | grep -F "name='com.example.tvallstream'"
-          printf '%s\n' "$package_info" | grep -F "versionCode='237'"
-          printf '%s\n' "$package_info" | grep -F "versionName='1.0.237'"
+          printf '%s\n' "$package_info" | grep -F "versionCode='238'"
+          printf '%s\n' "$package_info" | grep -F "versionName='1.0.238'"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-237-ANDROID-TEST-01
-          path: dist/TVAllstream-BUILD-237-ANDROID-TEST-01.apk
+          name: TVAllstream-BUILD-238-ANDROID-TEST-01
+          path: dist/TVAllstream-BUILD-238-ANDROID-TEST-01.apk
           if-no-files-found: error
           retention-days: 7
