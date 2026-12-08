@@ -142,12 +142,39 @@ class _SubscriptionNoticesState extends State<_SubscriptionNotices>
       if (!current() || mac == null || mac.isEmpty) return;
       final result = await _service.check(fixedMac: mac);
       if (!current()) return;
-      final days = result.daysRemaining;
-      if (result.status != SubscriptionStatus.active || days == null || days < 0 || days > 3) {
+      if (result.status != SubscriptionStatus.active) {
         _clear();
         return;
       }
-      final key = 'subscription_notice_v1_${uid}_${mac.toLowerCase()}_${result.expiry}_$days';
+      final provider = await _service.checkProvider(fixedMac: mac);
+      if (!current()) return;
+      if (provider.status == ProviderStatus.expired ||
+          provider.status == ProviderStatus.rejected) {
+        _clear();
+        return;
+      }
+      int? days = result.daysRemaining;
+      final expiry = provider.expiresAt;
+      if (provider.status == ProviderStatus.active && expiry != null) {
+        final now = DateTime.now();
+        final localExpiry = expiry.toLocal();
+        if (!now.isBefore(localExpiry)) {
+          _clear();
+          return;
+        }
+        // Calendar days, independent of daylight-saving transitions.
+        final providerDays = DateTime.utc(localExpiry.year, localExpiry.month,
+            localExpiry.day).difference(DateTime.utc(now.year, now.month,
+            now.day)).inDays;
+        if (days == null || providerDays < days) days = providerDays;
+      }
+      if (days == null || days < 0 || days > 3) {
+        _clear();
+        return;
+      }
+      final today = DateTime.now();
+      final dayKey = '${today.year}-${today.month}-${today.day}';
+      final key = 'subscription_notice_v2_${uid}_${mac.toLowerCase()}_$dayKey';
       final prefs = await SharedPreferences.getInstance();
       if (!current() || _shown.contains(key) || prefs.getBool(key) == true) return;
       _shown.add(key);
