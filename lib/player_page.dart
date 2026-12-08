@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 240 ANDROID
+// player_page.dart - BUILD 241 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -22,6 +22,7 @@ class PlayerPage extends StatefulWidget {
   final int channelCount;
   final int initialChannelIndex;
   final LiveChannel Function(int)? channelAt;
+  final void Function(int)? onLiveChannelReady;
 
   const PlayerPage({
     super.key,
@@ -32,6 +33,7 @@ class PlayerPage extends StatefulWidget {
     this.channelCount = 0,
     this.initialChannelIndex = 0,
     this.channelAt,
+    this.onLiveChannelReady,
   });
 
   @override
@@ -496,6 +498,9 @@ class _PState extends State<PlayerPage> {
           loading = false;
           failed = false;
         });
+        if (isLive && !recovery) {
+          widget.onLiveChannelReady?.call(_channelIndex);
+        }
         if (zapping) {
           focusNode.requestFocus();
         } else {
