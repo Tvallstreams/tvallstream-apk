@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 237 ANDROID
+// dashboard_page.dart - BUILD 238 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -25,7 +25,8 @@ class _DState extends State<DashboardPage> {
   static const pageSize = 25;
   String query = '';
   final searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
+  final FocusNode _searchFocus = FocusNode(skipTraversal: true);
+  final FocusNode _searchButtonFocus = FocusNode();
   final FocusNode _homeFocus = FocusNode();
   DateTime _lastBack = DateTime.fromMillisecondsSinceEpoch(0);
   final categoryCtrl = ScrollController();
@@ -98,7 +99,7 @@ class _DState extends State<DashboardPage> {
       if(mounted) _goBack();
     } finally { _checking = false; }
   }
-  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchFocus.dispose(); _homeFocus.dispose(); searchCtrl.dispose(); super.dispose(); }
+  @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchFocus.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); searchCtrl.dispose(); super.dispose(); }
 
   Future<void> _loadTab(String t) async {
     if (!_authorized || _leaving || !mounted) return;
@@ -293,10 +294,40 @@ class _DState extends State<DashboardPage> {
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Padding(padding: const EdgeInsets.all(4), child: Row(children: [
           TextButton.icon(style: tvButtonStyle, focusNode: _homeFocus, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
           TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
-          SizedBox(width: compact ? 140 : 240, child: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
-            const SingleActivator(LogicalKeyboardKey.select, includeRepeats: false): () { _searchFocus.requestFocus(); SystemChannels.textInput.invokeMethod<void>('TextInput.show'); },
-            const SingleActivator(LogicalKeyboardKey.gameButtonA, includeRepeats: false): () { _searchFocus.requestFocus(); SystemChannels.textInput.invokeMethod<void>('TextInput.show'); },
-          }, child: TextField(focusNode: _searchFocus, controller: searchCtrl, decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true), onChanged: (v) { setState(() { query = v; page = 0; _filteredCache = null; }); resetScroll(); }))),
+          TextButton.icon(
+            focusNode: _searchButtonFocus,
+            style: tvButtonStyle,
+            onPressed: () {
+              _searchFocus.requestFocus();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _searchFocus.hasFocus) {
+                  SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+                }
+              });
+            },
+            icon: const Icon(Icons.search), label: Text(l.search),
+          ),
+          SizedBox(width: compact ? 140 : 240, child: Shortcuts(
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.arrowUp): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.arrowDown): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.arrowLeft): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.arrowRight): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.select): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.gameButtonA): DoNothingAndStopPropagationIntent(),
+              SingleActivator(LogicalKeyboardKey.enter): DoNothingAndStopPropagationIntent(),
+            },
+            child: TextField(
+              focusNode: _searchFocus,
+              controller: searchCtrl,
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true),
+              onSubmitted: (_) {
+                _searchFocus.unfocus();
+                _searchButtonFocus.requestFocus();
+              },
+              onChanged: (v) { setState(() { query = v; page = 0; _filteredCache = null; }); resetScroll(); },
+            ),
+          )),
           for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
             ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
         ]))),
