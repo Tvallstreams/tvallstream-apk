@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 235 ANDROID
+// welcome_page.dart - BUILD 236 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -89,7 +89,7 @@ class _WState extends State<WelcomePage> {
         msg = 'loading';
       });
 
-      await _go();
+      await _go(confirmRecovery: false);
     } catch (_) {
       if (!mounted) return;
 
@@ -100,7 +100,7 @@ class _WState extends State<WelcomePage> {
     }
   }
 
-  Future<void> _go() async {
+  Future<void> _go({bool confirmRecovery = true}) async {
     if (loading) return;
 
     if (deviceId.isEmpty || fixedMac.isEmpty) {
@@ -131,6 +131,11 @@ if (data == null) {
     'registar_pedido_ativacao',
     params: {'p_mac': fixedMac},
   ).timeout(const Duration(seconds: 20));
+
+  if (confirmRecovery) {
+    await supabase.rpc('confirmar_recuperacao')
+        .timeout(const Duration(seconds: 20));
+  }
 
   final confirmation = await supabase.rpc(
     'obter_confirmacao_ativacao',
@@ -381,7 +386,7 @@ if (data == null) {
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: loading ? null : _go,
+                            onPressed: loading ? null : () => _go(),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: gold,
                               foregroundColor: Colors.black,
