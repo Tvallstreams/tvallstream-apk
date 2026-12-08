@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 241 ANDROID
+// dashboard_page.dart - BUILD 242 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -76,7 +76,7 @@ class _DState extends State<DashboardPage> {
     if (!mounted || !_authorized || _leaving) return;
     await _loadTab(tab);
     final id = widget.startupChannelId;
-    if (id == null || !mounted || _leaving || !_authorized || tab != 'live' ||
+    if (id == null || !mounted || _leaving || !_authorized || allItems.isEmpty || tab != 'live' ||
         ModalRoute.of(context)?.isCurrent != true) return;
     final index = allItems.indexWhere((item) => _liveId(item) == id);
     if (index < 0) {
@@ -123,6 +123,26 @@ class _DState extends State<DashboardPage> {
   }
   @override void dispose(){ _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
+  Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
+    for (var attempt = 0; ; attempt++) {
+      if (!active()) throw StateError('Pedido cancelado');
+      final client = http.Client();
+      try {
+        final response = await client.get(endpoint, headers: apiHeaders).timeout(timeout);
+        if (attempt >= 1 || !{408, 500, 502, 503, 504}.contains(response.statusCode)) return response;
+      } on TimeoutException {
+        if (attempt >= 1) rethrow;
+      } on SocketException {
+        if (attempt >= 1) rethrow;
+      } on http.ClientException {
+        if (attempt >= 1) rethrow;
+      } finally {
+        client.close();
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
   Future<void> _loadTab(String t) async {
     if (!_authorized || _leaving || !mounted) return;
     final generation = ++_loadGeneration;
@@ -145,10 +165,8 @@ class _DState extends State<DashboardPage> {
       Uri endpoint(String action) => Uri.parse('$dnsApi/player_api.php').replace(queryParameters: {
         'username': widget.username, 'password': widget.password, 'action': action,
       });
-      final catRes = await http.get(endpoint(catAction), headers: apiHeaders).timeout(const Duration(seconds: 20));
-      if (!active()) return;
       stage = 'conteudos';
-      final itemRes = await http.get(endpoint(action), headers: apiHeaders).timeout(const Duration(seconds: 30));
+      final itemRes = await _getWithRetry(endpoint(action), const Duration(seconds: 30), active);
       if (!active()) return;
       if (itemRes.statusCode != 200) {
         fail('Conteudos: HTTP ${itemRes.statusCode}'); return;
@@ -159,15 +177,20 @@ class _DState extends State<DashboardPage> {
       }
       List cats = [];
       String warning = '';
-      if (catRes.statusCode != 200) {
-        warning = 'Categorias: HTTP ${catRes.statusCode}';
-      } else {
-        try {
+      try {
+        final catRes = await _getWithRetry(endpoint(catAction), const Duration(seconds: 20), active);
+        if (!active()) return;
+        if (catRes.statusCode != 200) {
+          warning = 'Categorias: HTTP ${catRes.statusCode}';
+        } else {
           final d = jsonDecode(catRes.body);
           if (d is List && d.every((e) => e is Map)) { cats = d; }
           else { warning = 'Categorias: formato JSON inesperado'; }
-        } on FormatException { warning = 'Categorias: JSON invalido'; }
+        }
+      } catch (_) {
+        warning = 'Categorias: falha de carregamento';
       }
+      if (!active()) return;
       setState(() {
         _filteredCache = null; categories = cats; allItems = decoded; loading = false;
         loadError = decoded.isEmpty ? 'API: lista de conteudos vazia${warning.isEmpty ? '' : ' | $warning'}' : warning;
@@ -354,7 +377,7 @@ class _DState extends State<DashboardPage> {
           ]))),
           Expanded(child: Column(children: [
             Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
-            if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(l.error, style: const TextStyle(color: Colors.orangeAccent))),
+            if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
               controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
