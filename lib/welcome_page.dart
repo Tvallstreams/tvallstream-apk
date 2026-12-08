@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 241 ANDROID
+// welcome_page.dart - BUILD 242 ANDROID
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -73,7 +73,8 @@ class _WState extends State<WelcomePage> {
 
       // Preservar autenticacao segura do Supabase.
       if (supabase.auth.currentSession == null) {
-        await supabase.auth.signInAnonymously();
+        await supabase.auth.signInAnonymously()
+            .timeout(const Duration(seconds: 20));
       }
 
       final user = supabase.auth.currentUser;
@@ -159,6 +160,15 @@ if (data == null) {
       final user = (data['username'] ?? '').toString();
       final pass = (data['password'] ?? '').toString();
       final exp = (data['expire_date'] ?? '').toString();
+
+      // Never open another device's subscription, even with a valid session.
+      if (mac.trim().toLowerCase() != fixedMac.trim().toLowerCase()) {
+        setState(() {
+          loading = false;
+          msg = 'error';
+        });
+        return;
+      }
 
       if (mac.isEmpty ||
           dns.isEmpty ||
