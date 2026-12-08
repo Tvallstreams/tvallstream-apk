@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 242 ANDROID
+// home_page.dart - BUILD 243 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -148,6 +148,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .timeout(const Duration(seconds: 15));
 
       if (!mounted || _leaving) return false;
+      if (client.auth.currentUser?.id != uid) {
+        _invalidateLicense();
+        return false;
+      }
 
       if (row == null ||
           row['mac_address'] != widget.mac ||
@@ -209,21 +213,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _opening = false);
       }
     }
-  }
-
-  Future<void> _reload() async {
-    if (_opening || _checking || _leaving) return;
-
-    final allowed = await _checkLicense();
-
-    if (!mounted || !allowed || _leaving) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context).activated),
-        duration: const Duration(seconds: 3),
-      ),
-    );
   }
 
   Future<void> _exit() async {
@@ -498,7 +487,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       SizedBox(height: narrow ? 8 : 25),
 
                       GridView.count(
-                        crossAxisCount: columns,
+                        crossAxisCount: 2,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
@@ -506,13 +495,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         mainAxisSpacing: 12,
                         mainAxisExtent: secondaryHeight,
                         children: [
-                          _menuButton(
-                            label: l10n.reload.toUpperCase(),
-                            icon: Icons.refresh,
-                            large: false,
-                             compact: narrow,
-                            onPressed: !_checking && !_opening && !_leaving ? _reload : null,
-                          ),
+
                           _menuButton(
                             label: l10n.account.toUpperCase(),
                             icon: Icons.person,
