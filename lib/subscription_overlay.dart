@@ -7,8 +7,9 @@ class SubscriptionOverlay extends StatelessWidget {
   final Widget child;
   final int? warningDays;
   final bool expired;
+  final bool renewed;
 
-  const SubscriptionOverlay({super.key, required this.child, this.warningDays, this.expired = false});
+  const SubscriptionOverlay({super.key, required this.child, this.warningDays, this.expired = false, this.renewed = false});
 
   static const gold = Color(0xFFFFD700);
 
@@ -39,7 +40,7 @@ class SubscriptionOverlay extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         child,
-        if (days != null && days >= 0 && days <= 3)
+        if (renewed || (days != null && days >= 0 && days <= 3))
           Positioned.fill(
             child: IgnorePointer(
               child: ExcludeFocus(
@@ -49,7 +50,7 @@ class SubscriptionOverlay extends StatelessWidget {
                     alignment: Alignment.topRight,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 380),
-                      child: _notice(context, days),
+                      child: _notice(context, days ?? 0),
                     ),
                   ),
                 ),
@@ -112,8 +113,21 @@ class SubscriptionOverlay extends StatelessWidget {
     );
   }
 
+  List<String> _renewedMessages(Locale locale) {
+    switch (locale.languageCode) {
+      case 'pt': return ['SUBSCRIÇÃO RENOVADA', 'A sua subscrição foi atualizada com sucesso.', 'Obrigado pela sua preferência.'];
+      case 'es': return ['SUSCRIPCIÓN RENOVADA', 'Su suscripción se ha actualizado correctamente.', 'Gracias por su confianza.'];
+      case 'fr': return ['ABONNEMENT RENOUVELÉ', 'Votre abonnement a été mis à jour.', 'Merci de votre confiance.'];
+      case 'de': return ['ABONNEMENT VERLÄNGERT', 'Ihr Abonnement wurde erfolgreich aktualisiert.', 'Vielen Dank für Ihr Vertrauen.'];
+      case 'it': return ['ABBONAMENTO RINNOVATO', 'Il suo abbonamento è stato aggiornato.', 'Grazie per la fiducia.'];
+      case 'nl': return ['ABONNEMENT VERLENGD', 'Uw abonnement is bijgewerkt.', 'Bedankt voor uw vertrouwen.'];
+      default: return ['SUBSCRIPTION RENEWED', 'Your subscription has been updated successfully.', 'Thank you for choosing us.'];
+    }
+  }
+
   Widget _notice(BuildContext context, int days) {
-    final messages = _messages(Localizations.localeOf(context), days);
+    final locale = Localizations.localeOf(context);
+    final messages = renewed ? _renewedMessages(locale) : _messages(locale, days);
     return Material(
       color: const Color(0xF5111111),
       shape: RoundedRectangleBorder(
@@ -127,7 +141,8 @@ class SubscriptionOverlay extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              const Icon(Icons.warning_amber_rounded, color: gold),
+              Icon(renewed ? Icons.check_circle : Icons.warning_amber_rounded,
+                  color: renewed ? Colors.greenAccent : gold),
               const SizedBox(width: 8),
               Expanded(child: Text(messages[0], style: const TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 15))),
             ]),
