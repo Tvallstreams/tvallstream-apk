@@ -43,7 +43,7 @@ class _WState extends State<WelcomePage> {
     _prepare();
   }
 
-  Future<void> _prepare() async {
+  Future<void> _prepare({bool explicitActivation = false}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
@@ -75,7 +75,9 @@ class _WState extends State<WelcomePage> {
         return;
       }
 
-      final status = await SessionGuard.instance.ensureSession();
+      final status = explicitActivation
+          ? await SessionGuard.instance.requestActivation()
+          : await SessionGuard.instance.ensureSession();
       if (!mounted) return;
       if (status != SessionGuardStatus.ready) {
         setState(() {
@@ -106,7 +108,7 @@ class _WState extends State<WelcomePage> {
         msg = 'loading';
       });
 
-      await _go(confirmRecovery: false);
+      await _go(confirmRecovery: explicitActivation);
     } catch (_) {
       if (!mounted) return;
 
@@ -131,14 +133,13 @@ class _WState extends State<WelcomePage> {
 
     if (deviceId.isEmpty || fixedMac.isEmpty) {
       setState(() => loading = true);
-      await _prepare();
+      await _prepare(explicitActivation: confirmRecovery);
       return;
     }
 
    setState(() {
   loading = true;
   msg = '';
-  activationToken = '';
 });
 
     try {
@@ -183,37 +184,56 @@ class _WState extends State<WelcomePage> {
         _scheduleRetry();
         return;
       }
-if (data == null) {
-  if (state.status != SubscriptionStatus.unlinked) {
-    setState(() { loading = false; msg = 'connectionError'; });
-    _scheduleRetry();
-    return;
-  }
-  await supabase.rpc(
-    'registar_pedido_ativacao',
-    params: {'p_mac': fixedMac},
-  ).timeout(const Duration(seconds: 20));
+      if (data == null) {
+        if (state.status != SubscriptionStatus.unlinked) {
+          setState(() { loading = false; msg = 'connectionError'; });
+          _scheduleRetry();
+          return;
+        }
+        final requestUid = deviceId;
+        if (confirmRecovery) {
+          await supabase.rpc(
+            'registar_pedido_ativacao',
+            params: {'p_mac': fixedMac},
+          ).timeout(const Duration(seconds: 20));
+          if (!mounted) return;
+          if (supabase.auth.currentUser?.id != requestUid) {
+            setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
+            _scheduleRetry();
+            return;
+          }
+          await supabase.rpc('confirmar_recuperacao')
+              .timeout(const Duration(seconds: 20));
+        }
+        if (!mounted) return;
+        if (supabase.auth.currentUser?.id != requestUid) {
+          setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
+          _scheduleRetry();
+          return;
+        }
+        final confirmation = await supabase.rpc(
+          'obter_confirmacao_ativacao',
+        ).timeout(const Duration(seconds: 20));
+        if (!mounted) return;
+        if (supabase.auth.currentUser?.id != requestUid) {
+          setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
+          _scheduleRetry();
+          return;
+        }
+        setState(() {
+          activationToken = confirmation?.toString() ?? '';
+          loading = false;
+          msg = activationToken.isEmpty ? 'retry' : 'activationPending';
+        });
+        _scheduleRetry();
+        return;
+      }
 
-  if (confirmRecovery) {
-    await supabase.rpc('confirmar_recuperacao')
-        .timeout(const Duration(seconds: 20));
-  }
-
-  final confirmation = await supabase.rpc(
-    'obter_confirmacao_ativacao',
-  ).timeout(const Duration(seconds: 20));
-
-  if (!mounted) return;
-
-  setState(() {
-  activationToken = confirmation?.toString() ?? '';
-  loading = false;
-  msg = activationToken.isEmpty
-      ? 'retry'
-      : 'activationPending';
-});
-  return;
-}
+      if (state.status != SubscriptionStatus.active) {
+        setState(() { loading = false; msg = 'retry'; });
+        _scheduleRetry();
+        return;
+      }
 
       final mac = (data['mac_address'] ?? '').toString();
       final dns = (data['dns_url'] ?? '').toString();
@@ -400,7 +420,8 @@ if (data == null) {
       _ => 'Session unavailable. Retry or contact your administrator.',
     };
     final message = switch (msg) {
-      'sessionRecovery' || 'installationUnknown' || 'identityMismatch' => sessionMessage,
+      'installationUnknown' => t.sendMac,
+      'sessionRecovery' || 'identityMismatch' => sessionMessage,
       'subscriptionExpired' => expiredMessage,
       'loading' => t.loading,
       'connectionError' => t.connectionError,
@@ -483,6 +504,11 @@ if (data == null) {
                                           textAlign: TextAlign.center,
                                           style: TextStyle(color: gold, fontSize: 14),
                                         ),
+                                      ],
+                                      if (msg == 'activationPending' && activationToken.isNotEmpty) ...[
+                                        SizedBox(height: gap),
+                                        SelectableText(activationToken, textAlign: TextAlign.center,
+                                          style: const TextStyle(color: gold, fontSize: 14)),
                                       ],
                                       if (msg.isNotEmpty) ...[
                                         SizedBox(height: gap),
