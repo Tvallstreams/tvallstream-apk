@@ -1,8 +1,9 @@
-// welcome_page.dart - BUILD 243 ANDROID
+// welcome_page.dart - BUILD 244 ANDROID
 
 import 'dart:io';
 import 'dart:async';
 import 'subscription_service.dart';
+import 'session_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -74,10 +75,21 @@ class _WState extends State<WelcomePage> {
         return;
       }
 
-      // Preservar autenticacao segura do Supabase.
-      if (supabase.auth.currentSession == null) {
-        await supabase.auth.signInAnonymously()
-            .timeout(const Duration(seconds: 20));
+      final status = await SessionGuard.instance.ensureSession();
+      if (!mounted) return;
+      if (status != SessionGuardStatus.ready) {
+        setState(() {
+          deviceId = '';
+          loading = false;
+          msg = switch (status) {
+            SessionGuardStatus.recoveryRequired => 'sessionRecovery',
+            SessionGuardStatus.installationUnknown => 'installationUnknown',
+            SessionGuardStatus.identityMismatch => 'identityMismatch',
+            _ => 'connectionError',
+          };
+        });
+        _scheduleRetry();
+        return;
       }
 
       final user = supabase.auth.currentUser;
@@ -166,6 +178,11 @@ class _WState extends State<WelcomePage> {
           .timeout(const Duration(seconds: 20));
 
       if (!mounted) return;
+      if (supabase.auth.currentUser?.id != deviceId) {
+        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        _scheduleRetry();
+        return;
+      }
 if (data == null) {
   if (state.status != SubscriptionStatus.unlinked) {
     setState(() { loading = false; msg = 'connectionError'; });
@@ -248,7 +265,12 @@ if (data == null) {
           if (startupChannelId?.isEmpty == true) startupChannelId = null;
         } catch (_) { /* Local preferences unavailable. */ }
       }
-      if (!mounted || supabase.auth.currentUser?.id != authId) return;
+      if (!mounted) return;
+      if (supabase.auth.currentUser?.id != authId) {
+        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        _scheduleRetry();
+        return;
+      }
 
       navigator.pushReplacement<void, void>(
         MaterialPageRoute<void>(
@@ -368,7 +390,17 @@ if (data == null) {
       'nl' => 'Uw abonnement is verlopen. Neem contact op met de beheerder om te verlengen.',
       _ => 'Your subscription has expired. Contact your administrator to renew.',
     };
+    final sessionMessage = switch (Localizations.localeOf(context).languageCode) {
+      'pt' => 'Sessão indisponível. Tente novamente ou contacte o administrador. A identidade não será substituída automaticamente.',
+      'es' => 'Sesión no disponible. Inténtelo de nuevo o contacte con el administrador.',
+      'fr' => 'Session indisponible. Réessayez ou contactez votre administrateur.',
+      'de' => 'Sitzung nicht verfügbar. Versuchen Sie es erneut oder kontaktieren Sie den Administrator.',
+      'it' => 'Sessione non disponibile. Riprovi o contatti l’amministratore.',
+      'nl' => 'Sessie niet beschikbaar. Probeer opnieuw of neem contact op met de beheerder.',
+      _ => 'Session unavailable. Retry or contact your administrator.',
+    };
     final message = switch (msg) {
+      'sessionRecovery' || 'installationUnknown' || 'identityMismatch' => sessionMessage,
       'subscriptionExpired' => expiredMessage,
       'loading' => t.loading,
       'connectionError' => t.connectionError,
@@ -443,7 +475,7 @@ if (data == null) {
                                             fontWeight: FontWeight.bold),
                                         ),
                                         SizedBox(height: gap),
-                                        if (msg != 'subscriptionExpired') Text(t.sendMac, textAlign: TextAlign.center,
+                                        if (!['subscriptionExpired', 'sessionRecovery', 'installationUnknown', 'identityMismatch', 'connectionError'].contains(msg)) Text(t.sendMac, textAlign: TextAlign.center,
                                           style: const TextStyle(color: Colors.white70, fontSize: 13)),
                                         const SizedBox(height: 4),
                                         const Text(
