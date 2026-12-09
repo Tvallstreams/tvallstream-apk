@@ -26,7 +26,74 @@ class SessionGuard {
       SecureSessionStorage();
 
   Future<SessionGuardStatus>? _pending;
+Future<SessionGuardStatus> requestActivation() async {
+  final pending = _pending;
 
+  if (pending != null) {
+    return pending;
+  }
+
+  final operation = _requestActivation();
+  _pending = operation;
+
+  try {
+    return await operation;
+  } finally {
+    _pending = null;
+  }
+}
+
+Future<SessionGuardStatus> _requestActivation() async {
+  try {
+    final status = await _verifySession();
+
+    if (status != SessionGuardStatus.installationUnknown) {
+      return status;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+
+    if (prefs.getString(_identityKey) != null) {
+      return SessionGuardStatus.recoveryRequired;
+    }
+
+    if (await _storage.hasAccessToken() ||
+        _client.auth.currentSession != null ||
+        _client.auth.currentUser != null) {
+      return SessionGuardStatus.temporarilyUnavailable;
+    }
+
+    final response = await _client.auth.signInAnonymously();
+
+    final user = response.user;
+    final session = response.session;
+
+    if (user == null ||
+        session == null ||
+        session.user.id != user.id ||
+        _client.auth.currentUser?.id != user.id) {
+      return SessionGuardStatus.temporarilyUnavailable;
+    }
+
+    final saved = await prefs.setString(
+      _identityKey,
+      user.id,
+    );
+
+    if (!saved) {
+      return SessionGuardStatus.temporarilyUnavailable;
+    }
+
+    _diagnostic('ACTIVATION_SESSION_CREATED');
+
+    return _verifySession();
+
+  } catch (_) {
+    _diagnostic('ACTIVATION_SESSION_ERROR');
+    return SessionGuardStatus.temporarilyUnavailable;
+  }
+}
   SupabaseClient get _client =>
       Supabase.instance.client;
 
