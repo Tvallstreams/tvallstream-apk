@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
 import 'live_preview.dart';
+import 'epg_service.dart';
 import 'live_playback_controller.dart';
 import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,6 +82,63 @@ class _DState extends State<DashboardPage> {
     _ => 'Recent',
   };
 
+  final _epgService = const EpgService();
+  EpgResult _epg = const EpgResult();
+  Timer? _epgTimer;
+  int _epgGeneration = 0;
+  bool _epgLoading = false;
+
+  Future<void> _refreshEpg(String id) async {
+    final generation = ++_epgGeneration;
+    if (!mounted || _leaving || !_authorized || tab != 'live') return;
+    setState(() => _epgLoading = true);
+    final result = await _epgService.getShortEpg(dns: widget.dnsUrl,
+      username: widget.username, password: widget.password, streamId: id);
+    if (!mounted || _leaving || generation != _epgGeneration ||
+        tab != 'live' || _selectedLiveId != id || !_authorized ||
+        Supabase.instance.client.auth.currentUser?.id != _sessionUid) return;
+    setState(() { _epg = result; _epgLoading = false; });
+  }
+
+  void _startEpg(String id) {
+    _epgTimer?.cancel();
+    _epg = const EpgResult();
+    unawaited(_refreshEpg(id));
+    _epgTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!_epgLoading) unawaited(_refreshEpg(id));
+    });
+  }
+
+  Widget _epgPanel(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final labels = switch (Localizations.localeOf(context).languageCode) {
+      'pt' => ['Agora', 'A seguir', 'EPG indisponível'],
+      'es' => ['Ahora', 'A continuación', 'EPG no disponible'],
+      'fr' => ['Maintenant', 'Ensuite', 'EPG indisponible'],
+      'de' => ['Jetzt', 'Danach', 'EPG nicht verfügbar'],
+      'it' => ['Ora', 'A seguire', 'EPG non disponibile'],
+      'nl' => ['Nu', 'Hierna', 'EPG niet beschikbaar'],
+      _ => ['Now', 'Next', 'EPG unavailable'],
+    };
+    if (_selectedLiveId == null) return const SizedBox.shrink();
+    if (!_epg.available) return Text(_epgLoading ? l.loading : labels[2],
+      style: const TextStyle(color: Colors.white70, fontSize: 12));
+    final current = _epg.current;
+    final next = _epg.next;
+    String time(DateTime date) => MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true);
+    Widget programme(String label, EpgProgramme p) => Text(
+      '$label · ${time(p.start)}–${time(p.end)} · ${p.title}',
+      maxLines: 2, overflow: TextOverflow.ellipsis,
+      style: const TextStyle(color: Colors.white, fontSize: 12));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (current != null) ...[programme(labels[0], current),
+        const SizedBox(height: 4), LinearProgressIndicator(value: current.progress, color: gold)],
+      if (next != null) ...[const SizedBox(height: 4), programme(labels[1], next)],
+      if (current == null && next == null) Text(labels[2]),
+    ]);
+  }
+
   String? _selectedLiveId;
   bool _fullscreen = false;
   bool _switching = false;
@@ -96,6 +154,7 @@ class _DState extends State<DashboardPage> {
       return;
     }
     setState(() => _selectedLiveId = id);
+    _startEpg(id);
     final channel = LiveChannel(title: (item['name'] ?? 'Canal').toString(),
         url: _urlLive(item), urlAlt: _urlLive(item, extension: 'm3u8'));
     final pending = _live.playChannel(channel);
@@ -125,6 +184,9 @@ class _DState extends State<DashboardPage> {
     setState(() => _switching = true);
     try {
       if (tab == 'live') {
+        _epgTimer?.cancel();
+        _epgGeneration++;
+        _epgLoading = false;
         await _live.stop();
         if (!mounted || _leaving) return;
         setState(() { _selectedLiveId = null; _fullscreen = false; });
@@ -290,7 +352,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -536,7 +598,7 @@ class _DState extends State<DashboardPage> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _goBack(){
+  Future<void> _goBack() async {
     if(!mounted || _leaving) return;
     ContentCache.instance.clear();
     _leaving = true;
@@ -649,6 +711,7 @@ class _DState extends State<DashboardPage> {
               ))),
               ListenableBuilder(listenable: _live, builder: (context, _) => Text(_live.channelName,
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: gold))),
+              Flexible(child: SingleChildScrollView(child: _epgPanel(context))),
               TextButton.icon(style: tvButtonStyle, onPressed: _expandLive, icon: const Icon(Icons.fullscreen), label: Text(l.fullscreen)),
             ]),
           )),
