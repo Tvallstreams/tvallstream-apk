@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'subscription_service.dart';
+import 'content_cache.dart';
 import 'session_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +41,8 @@ class _WState extends State<WelcomePage> {
   @override
   void initState() {
     super.initState();
+    // A new welcome flow must not reuse a previous session cache.
+    ContentCache.instance.clear();
     _prepare();
   }
 
@@ -292,6 +295,14 @@ class _WState extends State<WelcomePage> {
         return;
       }
 
+      // Configure only after the subscription and identity checks.
+      ContentCache.instance.configure(
+        identity: '$authId:$mac',
+        dns: dns,
+        username: user,
+        password: pass,
+      );
+
       navigator.pushReplacement<void, void>(
         MaterialPageRoute<void>(
           builder: (_) => Platform.isAndroid
@@ -335,6 +346,7 @@ class _WState extends State<WelcomePage> {
                     );
                   },
                   onLicenseInvalid: () {
+                    ContentCache.instance.clear();
                     // Use the navigator captured before replacing WelcomePage.
                     if (!navigator.mounted) return;
                     navigator.pushAndRemoveUntil<void>(
