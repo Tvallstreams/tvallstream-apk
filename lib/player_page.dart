@@ -125,36 +125,6 @@ class _PState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _chooseTrack(bool audio) async {
-    final p = player;
-    if (p == null || _dialogOpen || _leaving) return;
-    _dialogOpen = true;
-    _controlsTimer?.cancel();
-    try {
-      final List<dynamic> tracks = audio ? p.state.tracks.audio : p.state.tracks.subtitle;
-      await showDialog<void>(context: context, builder: (ctx) => SimpleDialog(
-        title: Text(audio ? AppLocalizations.of(ctx).audioTrack : AppLocalizations.of(ctx).subtitleTrack),
-        children: [
-          for (final track in tracks)
-            SimpleDialogOption(
-              onPressed: () async {
-                try {
-                  if (audio && track is AudioTrack) await p.setAudioTrack(track);
-                  if (!audio && track is SubtitleTrack) await p.setSubtitleTrack(track);
-                } catch (_) {}
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: Text([track.title, track.language, track.id].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
-            ),
-          SimpleDialogOption(onPressed: () => Navigator.of(ctx).pop(), child: Text(AppLocalizations.of(ctx).back)),
-        ],
-      ));
-    } finally {
-      _dialogOpen = false;
-      if (mounted) { _focusPlay(); _armControls(); }
-    }
-  }
-
   Future<void> _toggleFullscreen() async {
     final next = !immersive;
     await SystemChrome.setEnabledSystemUIMode(
@@ -974,8 +944,6 @@ class _PState extends State<PlayerPage> {
                         ),
                       ),
 
-                      IconButton(style: _remoteStyle, tooltip: l.audioTrack, onPressed: () => _chooseTrack(true), icon: const Icon(Icons.audiotrack)),
-                       IconButton(style: _remoteStyle, tooltip: l.subtitleTrack, onPressed: () => _chooseTrack(false), icon: const Icon(Icons.subtitles)),
                       IconButton(style: _remoteStyle, tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen)),
                       ElevatedButton(
                         onPressed: () =>
