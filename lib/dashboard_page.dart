@@ -32,9 +32,55 @@ class _DState extends State<DashboardPage> {
       final id = _selectedLiveId;
       if (id != null && mounted && !_leaving) {
         unawaited(_saveLastLive('last_live_v1_${_sessionUid}_${widget.mac}', id));
+        _recordRecent(id);
       }
     },
   );
+  final List<String> _recentIds = [];
+  Future<void> _recentWrites = Future<void>.value();
+  String get _recentKey => 'recent_live_v1_${_sessionUid}_${widget.mac}_${Uri.encodeComponent(widget.dnsUrl)}_${Uri.encodeComponent(widget.username)}';
+
+  Future<void> _loadRecents() async {
+    final uid = _sessionUid;
+    if (uid == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || _leaving || Supabase.instance.client.auth.currentUser?.id != uid) return;
+      final saved = prefs.getStringList(_recentKey) ?? [];
+      setState(() {
+        final merged = <String>{..._recentIds, ...saved}.where((id) => id.isNotEmpty).take(30).toList();
+        _recentIds..clear()..addAll(merged);
+        _filteredCache = null;
+      });
+    } catch (_) {}
+  }
+
+  void _recordRecent(String id) {
+    final uid = _sessionUid;
+    if (!mounted || _leaving || uid == null || id.isEmpty ||
+        Supabase.instance.client.auth.currentUser?.id != uid) return;
+    setState(() {
+      _recentIds.remove(id);
+      _recentIds.insert(0, id);
+      if (_recentIds.length > 30) _recentIds.removeRange(30, _recentIds.length);
+      _filteredCache = null;
+    });
+    final key = _recentKey;
+    final snapshot = List<String>.of(_recentIds);
+    _recentWrites = _recentWrites.then<void>((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(key, snapshot);
+      } catch (_) {}
+    });
+  }
+
+  String _recentLabel(BuildContext context) => switch (Localizations.localeOf(context).languageCode) {
+    'pt' => 'Recentes', 'es' => 'Recientes', 'fr' => 'Récents',
+    'de' => 'Zuletzt gesehen', 'it' => 'Recenti', 'nl' => 'Recent bekeken',
+    _ => 'Recent',
+  };
+
   String? _selectedLiveId;
   bool _fullscreen = false;
   bool _switching = false;
@@ -166,6 +212,7 @@ class _DState extends State<DashboardPage> {
     tab = tabNames.contains(widget.initialSection) ? widget.initialSection : 'live';
     loadFavorites();
     _sessionUid = Supabase.instance.client.auth.currentUser?.id;
+    unawaited(_loadRecents());
     _start();
     _licenseTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkLicense());
     _contentTimer = Timer.periodic(const Duration(minutes: 5), (_) {
@@ -342,7 +389,7 @@ class _DState extends State<DashboardPage> {
       if (background && warning.isNotEmpty) { fail(warning); return; }
       setState(() {
         _filteredCache = null; categories = cats; allItems = decoded; loading = false;
-        if (background && selCat != 'all' && selCat != 'favorites' &&
+        if (background && selCat != 'all' && selCat != 'favorites' && selCat != 'recent' &&
             !cats.any((c) => c['category_id'].toString() == selCat)) {
           selCat = 'all'; page = 0;
         }
@@ -363,10 +410,18 @@ class _DState extends State<DashboardPage> {
   }
 
   List? _filteredCache;
-  List get filtered => _filteredCache ??= allItems.where((e) {
+  List get filtered => _filteredCache ??= _filterItems();
+  List _filterItems() {
+    if (tab == 'live' && selCat == 'recent') {
+      final byId = {for (final item in allItems) _liveId(item): item};
+      return [for (final id in _recentIds)
+        if (byId.containsKey(id) && (byId[id]['name'] ?? '').toString().toLowerCase().contains(query.toLowerCase())) byId[id]];
+    }
+    return allItems.where((e) {
     final categoryMatches = selCat == 'all' || (selCat == 'favorites' ? favorites.contains(itemKey(e)) : (e['category_id'] ?? '').toString() == selCat);
     return categoryMatches && (e['name'] ?? '').toString().toLowerCase().contains(query.toLowerCase());
   }).toList();
+  }
   void resetScroll() { if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0); }
   void selectCategory(String id) { setState(() { selCat = id; page = 0; _filteredCache = null; }); resetScroll(); }
   String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
@@ -536,7 +591,9 @@ class _DState extends State<DashboardPage> {
           SizedBox(width: sidebarWidth, child: ColoredBox(color: const Color(0xFF211D12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(padding: EdgeInsets.all(compact ? 8 : 16), child: Text(l.categories.toUpperCase(), style: const TextStyle(color: gold, fontWeight: FontWeight.bold))),
             Expanded(child: Scrollbar(controller: categoryCtrl, thumbVisibility: true, child: ListView(controller: categoryCtrl, children: [
-              categoryTile('favorites', l.favorites, icon: Icons.star), categoryTile('all', allLabel),
+              categoryTile('favorites', l.favorites, icon: Icons.star),
+              if (tab == 'live') categoryTile('recent', _recentLabel(context), icon: Icons.history),
+              categoryTile('all', allLabel),
               for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
             ]))),
           ]))),
