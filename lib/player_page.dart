@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 241 ANDROID
+// player_page.dart - BUILD 244 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -57,7 +57,6 @@ class _PState extends State<PlayerPage> {
   bool failed = false;
   bool showControls = true;
   bool playing = false;
-  double volume = 70;
   bool immersive = true;
   Timer? _controlsTimer;
   bool _dialogOpen = false;
@@ -139,40 +138,6 @@ class _PState extends State<PlayerPage> {
       _dialogOpen = false;
       if (mounted) { _focusPlay(); _armControls(); }
     }
-  }
-
-  Future<void> _volumeDialog() async {
-    if (_dialogOpen) return;
-    _dialogOpen = true;
-    _controlsTimer?.cancel();
-    try {
-      await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
-        builder: (ctx, refresh) => AlertDialog(
-          title: Text(AppLocalizations.of(context).volume),
-          content: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(autofocus: true, style: _remoteStyle, onPressed: () async { await _setVolume((volume - 5).clamp(0.0, 100.0).toDouble()); if (ctx.mounted) refresh(() {}); }, icon: const Icon(Icons.remove)),
-            Text('${volume.round()}%'),
-            IconButton(style: _remoteStyle, onPressed: () async { await _setVolume((volume + 5).clamp(0.0, 100.0).toDouble()); if (ctx.mounted) refresh(() {}); }, icon: const Icon(Icons.add)),
-          ]),
-          actions: [TextButton(style: _remoteStyle, onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
-        ),
-      ));
-    } finally {
-      _dialogOpen = false;
-      if (mounted) { _focusPlay(); _armControls(); }
-    }
-  }
-
-
-  Future<void> _setVolume(double value) async {
-    final p = player;
-    if (p == null || loading || failed) return;
-    try {
-      await p.setVolume(value);
-      if (mounted && identical(player, p)) {
-        setState(() => volume = value);
-      }
-    } catch (_) {}
   }
 
   Future<void> _toggleFullscreen() async {
@@ -482,7 +447,6 @@ class _PState extends State<PlayerPage> {
 
         if (!active()) return;
 
-        await p.setVolume(volume);
         if (recovery && !isLive && _resumePosition > Duration.zero && active()) {
           final target = _resumePosition;
           try {
@@ -982,11 +946,6 @@ class _PState extends State<PlayerPage> {
                         ),
                       ),
 
-                      IconButton(style: _remoteStyle, 
-                        tooltip: l.volume,
-                        onPressed: _volumeDialog,
-                        icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up),
-                      ),
                       IconButton(style: _remoteStyle, tooltip: l.audioTrack, onPressed: () => _chooseTrack(true), icon: const Icon(Icons.audiotrack)),
                        IconButton(style: _remoteStyle, tooltip: l.subtitleTrack, onPressed: () => _chooseTrack(false), icon: const Icon(Icons.subtitles)),
                       IconButton(style: _remoteStyle, tooltip: l.fullscreen, onPressed: _toggleFullscreen, icon: Icon(immersive ? Icons.fullscreen_exit : Icons.fullscreen)),
