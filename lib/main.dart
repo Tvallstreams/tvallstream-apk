@@ -141,6 +141,9 @@ class _SubscriptionNoticesState
 
   String? _uid;
 
+  // Existing device identity for the expired screen.
+  String? _fixedMac;
+
   @override
   void initState() {
     super.initState();
@@ -165,6 +168,7 @@ class _SubscriptionNoticesState
 
           setState(() {
             _expired = false;
+            _fixedMac = null;
           });
 
           unawaited(_check());
@@ -262,7 +266,17 @@ class _SubscriptionNoticesState
       if (!current()) return;
 
       if (result.status == SubscriptionStatus.expired) {
-        _setExpired(true);
+        // Reuse the exact MAC validated by SubscriptionService.
+        // Never generate a new device identity.
+        _clear();
+
+        if (!_expired || _fixedMac != mac) {
+          setState(() {
+            _fixedMac = mac;
+            _expired = true;
+          });
+        }
+
         return;
       }
 
@@ -371,6 +385,7 @@ class _SubscriptionNoticesState
       warningDays: _days,
       expired: _expired,
       renewed: _renewed,
+      fixedMac: _fixedMac,
       child: widget.child,
     );
   }
