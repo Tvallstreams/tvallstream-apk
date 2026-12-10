@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 243 ANDROID
+// dashboard_page.dart - BUILD 244 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
+import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/app_localizations.dart';
 import 'welcome_page.dart';
@@ -78,7 +79,7 @@ class _DState extends State<DashboardPage> {
   Future<void> _retryLoad() async {
     await _checkLicense();
     if (mounted && _authorized && !_leaving && !_licenseUnavailable && !loading) {
-      await _loadTab(tab, background: allItems.isNotEmpty);
+      await _loadTab(tab, background: allItems.isNotEmpty, force: true);
     }
   }
 
@@ -186,9 +187,31 @@ class _DState extends State<DashboardPage> {
     }
   }
 
-  Future<void> _loadTab(String t, {bool background = false}) async {
+  Future<void> _loadTab(String t, {bool background = false, bool force = false}) async {
     if (!_authorized || _licenseUnavailable || _leaving || !mounted) return;
     if (background && (_refreshing || loading || t != tab)) return;
+    // Use HOME's snapshot only after the existing license check.
+    // Background refresh and explicit retry still use the provider.
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null || uid != _sessionUid || !_dateValid) return;
+    final cache = ContentCache.instance;
+    cache.configure(identity: '$uid:${widget.mac}', dns: widget.dnsUrl,
+        username: widget.username, password: widget.password);
+    final snapshot = !background && !force ? cache.get(t) : null;
+    if (snapshot != null &&
+        DateTime.now().difference(snapshot.updatedAt) < const Duration(minutes: 5)) {
+      ++_loadGeneration;
+      _refreshing = false;
+      setState(() {
+        tab = t; loading = false; selCat = 'all'; page = 0; query = '';
+        _filteredCache = null;
+        allItems = List.of(snapshot.items);
+        categories = List.of(snapshot.categories);
+        loadError = allItems.isEmpty ? 'API: lista de conteudos vazia' : '';
+      });
+      if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0);
+      return;
+    }
     _refreshing = background;
     final generation = ++_loadGeneration;
     bool active() => mounted && !_leaving && generation == _loadGeneration &&
@@ -378,6 +401,7 @@ class _DState extends State<DashboardPage> {
 
   void _goBack(){
     if(!mounted || _leaving) return;
+    ContentCache.instance.clear();
     _leaving = true;
     _authorized = false;
     _licenseTimer?.cancel();
