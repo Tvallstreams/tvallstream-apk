@@ -61,6 +61,7 @@ class _PState extends State<PlayerPage> {
   Timer? _controlsTimer;
   bool _dialogOpen = false;
   bool _leaving = false;
+  Future<void> _releaseQueue = Future<void>.value();
   late int _channelIndex;
   late LiveChannel _channel;
   bool _zapping = false;
@@ -104,15 +105,29 @@ class _PState extends State<PlayerPage> {
   Future<void> _leave() async {
     if (_leaving) return;
     _leaving = true;
+    generation++;
     _reconnectTimer?.cancel();
     _watchdog?.cancel();
     _controlsTimer?.cancel();
-    if (mounted) Navigator.of(context).pop(isLive && widget.channelAt != null ? _channelIndex : null);
+    _channelNameTimer?.cancel();
+    if (mounted) setState(() { loading = true; });
+    try {
+      await _releasePlayer();
+    } catch (_) {
+      if (mounted) {
+        setState(() { loading = false; failed = true; playbackError = 'CONNECTION'; });
+      }
+      // Do not return to LIVE if native disposal failed.
+      return;
+    }
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(isLive && widget.channelAt != null ? _channelIndex : null);
+    }
   }
 
   Future<void> _chooseTrack(bool audio) async {
     final p = player;
-    if (p == null || _dialogOpen) return;
+    if (p == null || _dialogOpen || _leaving) return;
     _dialogOpen = true;
     _controlsTimer?.cancel();
     try {
@@ -247,24 +262,24 @@ class _PState extends State<PlayerPage> {
     return 'VIDEO';
   }
 
-  Future<void> _releasePlayer() async {
+  Future<void> _releasePlayer() {
     final oldPlayer = player;
-    final oldSubscriptions =
-        List<StreamSubscription<dynamic>>.from(subscriptions);
-
+    final oldSubscriptions = List<StreamSubscription<dynamic>>.of(subscriptions);
     subscriptions.clear();
     player = null;
     controller = null;
 
-    for (final subscription in oldSubscriptions) {
-      await subscription.cancel();
-    }
-
-    try {
-      await oldPlayer?.dispose();
-    } catch (_) {
-      // Nao apresentar dados privados.
-    }
+    // Serialize disposal, including a release already started by reconnect.
+    _releaseQueue = _releaseQueue.then<void>((_) async {
+      for (final subscription in oldSubscriptions) {
+        try { await subscription.cancel(); } catch (_) {}
+      }
+      if (oldPlayer != null) {
+        try { await oldPlayer.stop(); } catch (_) {}
+        await oldPlayer.dispose();
+      }
+    });
+    return _releaseQueue;
   }
 
   Future<void> _start({bool zapping = false, bool recovery = false}) async {
@@ -295,7 +310,14 @@ class _PState extends State<PlayerPage> {
       duration = Duration.zero;
     });
 
-    await _releasePlayer();
+    try {
+      await _releasePlayer();
+    } catch (_) {
+      if (mounted && !_leaving && attempt == generation) {
+        setState(() { loading = false; failed = true; playbackError = 'CONNECTION'; });
+      }
+      return;
+    }
 
     if (!mounted || _leaving || attempt != generation) return;
 
@@ -490,7 +512,12 @@ class _PState extends State<PlayerPage> {
 
         errors.add('$format: ${_safeError(error)}');
 
-        await _releasePlayer();
+        try { await _releasePlayer(); } catch (_) {
+          if (mounted && !_leaving && attempt == generation) {
+            setState(() { loading = false; failed = true; playbackError = 'CONNECTION'; });
+          }
+          return;
+        }
       }
     }
 
@@ -673,7 +700,8 @@ class _PState extends State<PlayerPage> {
     focusNode.dispose();
     playFocus.dispose();
     retryFocus.dispose();
-    unawaited(_releasePlayer());
+    _leaving = true;
+    unawaited(_releasePlayer().catchError((Object _) {}));
     super.dispose();
   }
 
