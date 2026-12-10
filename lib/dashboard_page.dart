@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
+import 'live_preview.dart';
+import 'live_playback_controller.dart';
 import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/app_localizations.dart';
@@ -22,6 +24,82 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DState extends State<DashboardPage> {
+  late final LivePlaybackController _live = LivePlaybackController(
+    isAuthorized: () => mounted && !_leaving && _authorized &&
+        !_licenseUnavailable && _dateValid && tab == 'live' &&
+        _sessionUid != null && Supabase.instance.client.auth.currentUser?.id == _sessionUid,
+    onChannelReady: (channel) {
+      final id = _selectedLiveId;
+      if (id != null && mounted && !_leaving) {
+        unawaited(_saveLastLive('last_live_v1_${_sessionUid}_${widget.mac}', id));
+      }
+    },
+  );
+  String? _selectedLiveId;
+  bool _fullscreen = false;
+  bool _switching = false;
+  final GlobalKey _liveSurfaceKey = GlobalKey();
+  FocusNode? _previousLiveFocus;
+
+  Future<void> _selectLive(dynamic item, {bool startup = false}) async {
+    if (!_authorized || _licenseUnavailable || _leaving || _switching || tab != 'live') return;
+    final id = _liveId(item);
+    if (id.isEmpty) return;
+    if (_selectedLiveId == id && _live.hasChannel && !_live.failed) {
+      if (!_live.loading) _expandLive();
+      return;
+    }
+    setState(() => _selectedLiveId = id);
+    final channel = LiveChannel(title: (item['name'] ?? 'Canal').toString(),
+        url: _urlLive(item), urlAlt: _urlLive(item, extension: 'm3u8'));
+    final pending = _live.playChannel(channel);
+    if (startup) _expandLive();
+    await pending;
+  }
+
+  void _expandLive() {
+    if (!mounted || _leaving || !_live.hasChannel || _fullscreen) return;
+    _previousLiveFocus = FocusManager.instance.primaryFocus;
+    setState(() => _fullscreen = true);
+  }
+
+  void _collapseLive() {
+    if (!mounted || !_fullscreen) return;
+    setState(() => _fullscreen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leaving) return;
+      final node = _previousLiveFocus;
+      if (node?.context != null && node!.canRequestFocus) { node.requestFocus(); }
+      else { _homeFocus.requestFocus(); }
+    });
+  }
+
+  Future<void> _switchTab(String next) async {
+    if (_switching || _leaving || next == tab) return;
+    setState(() => _switching = true);
+    try {
+      if (tab == 'live') {
+        await _live.stop();
+        if (!mounted || _leaving) return;
+        setState(() { _selectedLiveId = null; _fullscreen = false; });
+      }
+      await _loadTab(next);
+    } finally {
+      if (mounted && !_leaving) setState(() => _switching = false);
+    }
+  }
+
+  Widget _preview() => ListenableBuilder(
+    key: _liveSurfaceKey,
+    listenable: _live,
+    builder: (context, _) => LivePreview(
+      controller: _live.controller, channelName: _live.channelName,
+      loading: _live.loading, failed: _live.failed, fullscreen: _fullscreen,
+      onFullscreen: _fullscreen ? _collapseLive : _expandLive,
+      onRetry: () => unawaited(_live.retry()),
+    ),
+  );
+
   String tab='live'; List allItems=[]; List categories=[]; String selCat='all'; bool loading=true;
   int page = 0;
   static const pageSize = 25;
@@ -111,7 +189,7 @@ class _DState extends State<DashboardPage> {
     }
     final item = allItems[index];
     setState(() { selCat = 'all'; query = ''; page = index ~/ pageSize; _filteredCache = null; });
-    await _open(item);
+    await _selectLive(item, startup: true);
   }
 
   String _liveId(dynamic item) => (item['stream_id'] ?? item['id'] ?? '').toString();
@@ -165,7 +243,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -303,6 +381,8 @@ class _DState extends State<DashboardPage> {
 
   Future<void> _open(dynamic it) async {
     if(!_authorized || _licenseUnavailable || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
+    if (tab == 'live') { await _selectLive(it); return; }
+    if (_switching) return;
     final previousFocus = FocusManager.instance.primaryFocus;
     _openingContent = true;
     try {
@@ -383,10 +463,11 @@ class _DState extends State<DashboardPage> {
     final now = DateTime.now();
     if (now.difference(_lastBack).inMilliseconds < 450) return;
     _lastBack = now;
+    if (_fullscreen) { _collapseLive(); return; }
     _returnHome();
   }
 
-  void _returnHome(){
+  Future<void> _returnHome() async {
     if (!mounted || _leaving || _backProtected || ModalRoute.of(context)?.isCurrent != true) return;
     if (!widget.fromHome || !Navigator.of(context).canPop()) {
       _goBack();
@@ -396,16 +477,18 @@ class _DState extends State<DashboardPage> {
     _leaving = true;
     _authorized = false;
     _licenseTimer?.cancel();
-    Navigator.of(context).pop();
+    await _live.stop();
+    if (mounted) Navigator.of(context).pop();
   }
 
-  void _goBack(){
+  Future<void> _goBack(){
     if(!mounted || _leaving) return;
     ContentCache.instance.clear();
     _leaving = true;
     _authorized = false;
     _licenseTimer?.cancel();
-    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
+    await _live.stop();
+    if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
   }
 
   static const gold = Color(0xFFFFD700);
@@ -434,7 +517,8 @@ class _DState extends State<DashboardPage> {
       }, child: Shortcuts(shortcuts: <ShortcutActivator, Intent>{
         const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
         const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
-      }, child: FocusTraversalGroup(child: Column(children: [
+      }, child: FocusTraversalGroup(child: Stack(fit: StackFit.expand, children: [
+        Offstage(offstage: _fullscreen, child: ExcludeFocus(excluding: _fullscreen, child: Column(children: [
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Padding(padding: const EdgeInsets.all(4), child: Row(children: [
           TextButton.icon(style: tvButtonStyle, focusNode: _homeFocus, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
           TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : _retryLoad, icon: const Icon(Icons.refresh), label: Text(l.reload)),
@@ -446,7 +530,7 @@ class _DState extends State<DashboardPage> {
               child: Text(query.isEmpty ? l.search : '${l.search}: $query', overflow: TextOverflow.ellipsis)),
           ),
           for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
-            ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
+            ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading || _switching ? null : (_) => _switchTab(entry.key)),
         ]))),
         Expanded(child: Row(children: [
           SizedBox(width: sidebarWidth, child: ColoredBox(color: const Color(0xFF211D12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -459,7 +543,27 @@ class _DState extends State<DashboardPage> {
           Expanded(child: Column(children: [
             Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
-            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: _retryLoad, child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
+            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: _retryLoad, child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: tab == 'live' ? ListView.builder(
+              controller: scrollCtrl, itemCount: visible.length,
+              itemBuilder: (context, i) {
+                final item = visible[i];
+                final selected = _selectedLiveId == _liveId(item);
+                final image = (item['stream_icon'] ?? '').toString();
+                return Row(children: [
+                  Expanded(child: TextButton(
+                    style: tvButtonStyle.copyWith(alignment: Alignment.centerLeft,
+                      backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selected ? const Color(0xFF665522) : Colors.transparent)),
+                    onPressed: _switching ? null : () => _selectLive(item),
+                    child: Row(children: [
+                      SizedBox(width: 30, height: 30, child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv)),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
+                    ]),
+                  )),
+                  IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border, size: 18)),
+                ]);
+              },
+            ) : GridView.builder(
               controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
               itemBuilder: (context, i) {
@@ -481,7 +585,25 @@ class _DState extends State<DashboardPage> {
               OutlinedButton(style: tvButtonStyle, onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
             ])),
           ])),
+          if (tab == 'live') Expanded(flex: 2, child: Padding(
+            padding: const EdgeInsets.all(8), child: Column(children: [
+              Expanded(child: Center(child: AspectRatio(aspectRatio: 16 / 9,
+                child: _fullscreen ? const SizedBox.shrink() : _preview(),
+              ))),
+              ListenableBuilder(listenable: _live, builder: (context, _) => Text(_live.channelName,
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: gold))),
+              TextButton.icon(style: tvButtonStyle, onPressed: _expandLive, icon: const Icon(Icons.fullscreen), label: Text(l.fullscreen)),
+            ]),
+          )),
         ])),
+       ]))),
+       if (_fullscreen) ColoredBox(color: Colors.black, child: Column(children: [
+         Expanded(child: _preview()),
+         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+           TextButton.icon(autofocus: true, style: tvButtonStyle, onPressed: _collapseLive, icon: const Icon(Icons.arrow_back), label: Text(l.back)),
+           ListenableBuilder(listenable: _live, builder: (context, _) => IconButton(style: tvButtonStyle, onPressed: _live.togglePlay, icon: Icon(_live.playing ? Icons.pause : Icons.play_arrow))),
+         ]),
+       ])),
        ]))))))));
   }
   Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
