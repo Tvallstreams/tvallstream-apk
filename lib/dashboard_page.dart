@@ -238,6 +238,30 @@ class _DState extends State<DashboardPage> {
   bool _switching = false;
   final GlobalKey _liveSurfaceKey = GlobalKey();
   FocusNode? _previousLiveFocus;
+  List<dynamic> _fullscreenChannels = [];
+  bool _fullscreenZapping = false;
+
+  Future<void> _zapFullscreen(int delta) async {
+    if (!mounted || !_fullscreen || _fullscreenZapping || _leaving ||
+        !_authorized || _licenseUnavailable || _openingContent || _switching) return;
+    final index = _fullscreenChannels.indexWhere((item) => _liveId(item) == _selectedLiveId);
+    final next = index + delta;
+    if (index < 0 || next < 0 || next >= _fullscreenChannels.length) return;
+    _fullscreenZapping = true;
+    try {
+      final item = _fullscreenChannels[next];
+      final visibleIndex = filtered.indexWhere((entry) => _liveId(entry) == _liveId(item));
+      if (visibleIndex >= 0) setState(() => page = visibleIndex ~/ pageSize);
+      await _selectLive(item);
+    } catch (_) {
+      if (mounted && !_leaving) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+      }
+    } finally {
+      _fullscreenZapping = false;
+    }
+  }
+
 
   Future<void> _selectLive(dynamic item, {bool startup = false}) async {
     if (!_authorized || _licenseUnavailable || _leaving || _switching || _openingContent || tab != 'live') return;
@@ -259,6 +283,7 @@ class _DState extends State<DashboardPage> {
   void _expandLive() {
     if (!mounted || _leaving || !_live.hasChannel || _fullscreen) return;
     _previousLiveFocus = FocusManager.instance.primaryFocus;
+    _fullscreenChannels = List<dynamic>.of(filtered);
     setState(() => _fullscreen = true);
   }
 
@@ -722,7 +747,7 @@ class _DState extends State<DashboardPage> {
     final section = tab == 'live' ? l.liveTv : tab == 'vod' ? l.movies : l.series;
     return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _handleBack(); }, child: Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
-      body: SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
+      body: SafeArea(top: !_fullscreen, bottom: !_fullscreen, left: !_fullscreen, right: !_fullscreen, child: Padding(padding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): _handleBack,
         const SingleActivator(LogicalKeyboardKey.goBack, includeRepeats: false): _handleBack,
       }, child: Shortcuts(shortcuts: <ShortcutActivator, Intent>{
@@ -812,13 +837,18 @@ class _DState extends State<DashboardPage> {
           )),
         ])),
        ]))),
-       if (_fullscreen) ColoredBox(color: Colors.black, child: Column(children: [
-         Expanded(child: _preview()),
-         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-           TextButton.icon(autofocus: true, style: tvButtonStyle, onPressed: _collapseLive, icon: const Icon(Icons.arrow_back), label: Text(l.back)),
-           ListenableBuilder(listenable: _live, builder: (context, _) => IconButton(style: tvButtonStyle, onPressed: _live.togglePlay, icon: Icon(_live.playing ? Icons.pause : Icons.play_arrow))),
-         ]),
-       ])),
+       if (_fullscreen) ColoredBox(color: Colors.black, child: Focus(
+         autofocus: true,
+         onKeyEvent: (_, event) {
+           final key = event.logicalKey;
+           final up = key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.channelUp;
+           final down = key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.channelDown;
+           if (!up && !down) return KeyEventResult.ignored;
+           if (event is KeyDownEvent) unawaited(_zapFullscreen(up ? -1 : 1));
+           return KeyEventResult.handled;
+         },
+         child: _preview(),
+       )),
        ]))))))));
   }
   Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
