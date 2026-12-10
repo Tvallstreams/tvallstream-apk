@@ -1,7 +1,9 @@
-// home_page.dart - BUILD 243 ANDROID
+// home_page.dart - BUILD 244 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
+import 'package:intl/intl.dart';
+import 'content_cache.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
@@ -65,6 +67,59 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _leaving = false;
   bool _opening = false;
   bool _exitDialogOpen = false;
+  bool _reloading = false;
+  final _progress = <String, ContentRefreshStatus>{};
+  final _cache = ContentCache.instance;
+
+  bool get _dateValid {
+    final date = DateTime.tryParse(widget.expireDate);
+    final now = DateTime.now();
+    return date != null && !DateTime(date.year, date.month, date.day)
+        .isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  bool get _reloadAuthorized => mounted && !_leaving && _authorized &&
+      _dateValid && Supabase.instance.client.auth.currentUser?.id == widget.deviceId;
+
+  Future<void> _reload() async {
+    if (_reloading || _opening || _checking || _leaving) return;
+    setState(() { _reloading = true; _progress.clear(); });
+    try {
+      if (!await _checkLicense() || !_reloadAuthorized) return;
+      _cache.configure(identity: '${widget.deviceId}:${widget.mac}',
+          dns: widget.dnsUrl, username: widget.username, password: widget.password);
+      final success = await _cache.refreshAll(
+        authorized: () => _reloadAuthorized,
+        onProgress: (section, status) {
+          if (mounted && !_leaving) setState(() => _progress[section] = status);
+        },
+      );
+      if (!_reloadAuthorized) return;
+      final t = AppLocalizations.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        success ? '${t.reload}: 100%' : '${t.reload}: ${t.error}',
+      )));
+    } finally {
+      if (mounted && !_leaving) setState(() => _reloading = false);
+    }
+  }
+
+  Widget _reloadProgress(AppLocalizations t) {
+    final labels = {'live': t.liveTv, 'vod': t.movies, 'series': t.series};
+    return Column(children: [
+      for (final entry in labels.entries)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+          Expanded(child: Text(entry.value)),
+          if (_progress[entry.key] == ContentRefreshStatus.loading)
+            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: gold, strokeWidth: 2))
+          else if (_progress[entry.key] == ContentRefreshStatus.completed)
+            const Icon(Icons.check_circle, color: Colors.greenAccent)
+          else if (_progress[entry.key] == ContentRefreshStatus.failed)
+            const Icon(Icons.error_outline, color: Colors.redAccent)
+          else const Icon(Icons.schedule, color: Colors.grey),
+        ])),
+    ]);
+  }
 
   @override
   void initState() {
@@ -101,13 +156,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       TimeOfDay.fromDateTime(_now),
       alwaysUse24HourFormat: MediaQuery.of(context).alwaysUse24HourFormat,
     );
-    return '$time | ${local.formatCompactDate(_now)}';
+    return '$time | ${DateFormat('dd/MM/yyyy').format(_now)}';
   }
 
   String _expiry(BuildContext context) {
     final date = DateTime.tryParse(widget.expireDate);
     return date == null ? widget.expireDate :
-        MaterialLocalizations.of(context).formatCompactDate(date);
+        DateFormat('dd/MM/yyyy').format(date);
   }
 
   void _invalidateLicense() {
@@ -115,6 +170,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     _leaving = true;
     _authorized = false;
+    _cache.clear();
 
     _licenseTimer?.cancel();
 
@@ -132,7 +188,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
 
-      if (uid == null || uid != widget.deviceId) {
+      if (uid == null || uid != widget.deviceId || !_dateValid) {
         _invalidateLicense();
         return false;
       }
@@ -180,7 +236,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _openSection(String section) async {
-    if (_opening || _checking || _leaving) return;
+    if (_opening || _checking || _leaving || _reloading) return;
 
     setState(() => _opening = true);
 
@@ -198,7 +254,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _openAccount() async {
-    if (_opening || _checking || _leaving) return;
+    if (_opening || _checking || _leaving || _reloading) return;
 
     setState(() => _opening = true);
 
@@ -216,7 +272,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _exit() async {
-    if (!mounted || _leaving || _opening || _exitDialogOpen ||
+    if (!mounted || _leaving || _opening || _reloading || _exitDialogOpen ||
         ModalRoute.of(context)?.isCurrent != true) return;
     _exitDialogOpen = true;
     try {
@@ -378,7 +434,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final enabled =
-        _authorized && !_checking && !_opening && !_leaving;
+        _authorized && !_checking && !_opening && !_leaving && !_reloading;
 
     return PopScope(
       canPop: false,
@@ -487,7 +543,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       SizedBox(height: narrow ? 8 : 25),
 
                       GridView.count(
-                        crossAxisCount: 2,
+                        crossAxisCount: columns,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
@@ -496,6 +552,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         mainAxisExtent: secondaryHeight,
                         children: [
 
+                          _menuButton(
+                            label: l10n.reload.toUpperCase(),
+                            icon: Icons.refresh,
+                            large: false,
+                            compact: narrow,
+                            onPressed: enabled ? _reload : null,
+                          ),
                           _menuButton(
                             label: l10n.account.toUpperCase(),
                             icon: Icons.person,
@@ -509,13 +572,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             icon: Icons.logout,
                             large: false,
                              compact: narrow,
-                            onPressed: _exit,
+                            onPressed: _reloading ? null : _exit,
                           ),
                         ],
                       ),
 
                       SizedBox(height: narrow ? 8 : 35),
 
+                      if (_reloading) _reloadProgress(l10n),
                       const Divider(color: darkGold),
 
                       const SizedBox(height: 12),
