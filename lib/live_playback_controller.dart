@@ -2,11 +2,9 @@
 // TVAllstream - Integrated LIVE TV playback controller.
 
 import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-
 import 'player_page.dart';
 
 class LivePlaybackController extends ChangeNotifier {
@@ -63,6 +61,94 @@ class LivePlaybackController extends ChangeNotifier {
   String get error => _error;
 
   bool get hasChannel => _channel != null;
+
+  // Audio and subtitle tracks.
+  List<AudioTrack> get audioTracks =>
+      List<AudioTrack>.unmodifiable(
+        _player?.state.tracks.audio ?? <AudioTrack>[],
+      );
+
+  List<SubtitleTrack> get subtitleTracks =>
+      List<SubtitleTrack>.unmodifiable(
+        _player?.state.tracks.subtitle ?? <SubtitleTrack>[],
+      );
+
+  AudioTrack? get selectedAudio =>
+      _player?.state.track.audio;
+
+  SubtitleTrack? get selectedSubtitle =>
+      _player?.state.track.subtitle;
+
+  bool get canSelectTracks =>
+      _player != null &&
+      !_loading &&
+      !_failed &&
+      _authorized();
+
+  Future<void> selectAudio(AudioTrack track) async {
+    if (!canSelectTracks) return;
+
+    final player = _player;
+    final generation = _generation;
+
+    if (player == null) return;
+
+    await _enqueue(() async {
+      if (!_current(generation) ||
+          !identical(_player, player) ||
+          _loading ||
+          _failed) {
+        return;
+      }
+
+      try {
+        await player.setAudioTrack(track);
+
+        if (_current(generation)) {
+          _notify();
+        }
+      } catch (_) {
+        // Track selection must not interrupt playback.
+      }
+    });
+  }
+
+  Future<void> selectSubtitle(SubtitleTrack track) async {
+    if (!canSelectTracks) return;
+
+    final player = _player;
+    final generation = _generation;
+
+    if (player == null) return;
+
+    await _enqueue(() async {
+      if (!_current(generation) ||
+          !identical(_player, player) ||
+          _loading ||
+          _failed) {
+        return;
+      }
+
+      try {
+        await player.setSubtitleTrack(track);
+
+        if (_current(generation)) {
+          _notify();
+        }
+      } catch (_) {
+        // Track selection must not interrupt playback.
+      }
+    });
+  }
+
+  Future<void> disableSubtitles() =>
+      selectSubtitle(SubtitleTrack.no());
+
+  Future<void> automaticSubtitles() =>
+      selectSubtitle(SubtitleTrack.auto());
+
+  Future<void> automaticAudio() =>
+      selectAudio(AudioTrack.auto());
 
   bool _authorized() {
     if (_disposed) return false;
@@ -212,6 +298,22 @@ class LivePlaybackController extends ChangeNotifier {
         bool active() =>
             _current(generation) &&
             identical(_player, player);
+
+        // Update the available track list.
+        _subscriptions.add(
+          player.stream.tracks.listen((_) {
+            if (!active()) return;
+            _notify();
+          }),
+        );
+
+        // Update the selected audio and subtitle.
+        _subscriptions.add(
+          player.stream.track.listen((_) {
+            if (!active()) return;
+            _notify();
+          }),
+        );
 
         _subscriptions.add(
           player.stream.playing.listen((value) {
