@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'player_page.dart';
 import 'live_preview.dart';
 import 'epg_service.dart';
+import 'catchup_service.dart';
+import 'catchup_page.dart';
 import 'live_playback_controller.dart';
 import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -139,6 +141,98 @@ class _DState extends State<DashboardPage> {
     ]);
   }
 
+  final _catchup = const CatchupService();
+
+  bool get _catchupAuthorized => mounted && !_leaving && _authorized &&
+      !_licenseUnavailable && _dateValid && tab == 'live' &&
+      _sessionUid != null && Supabase.instance.client.auth.currentUser?.id == _sessionUid;
+
+  dynamic get _catchupChannel {
+    for (final item in allItems) {
+      if (_liveId(item) == _selectedLiveId) return item;
+    }
+    return null;
+  }
+
+  // Derive the offset for this particular programme, not today's offset.
+  // Refuse ambiguous responses instead of guessing the server timezone.
+  Future<Duration?> _archiveOffset(String id, EpgProgramme programme) async {
+    final base = Uri.tryParse(dnsApi);
+    if (base == null || !['http', 'https'].contains(base.scheme) ||
+        base.host.isEmpty || base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment) return null;
+    final endpoint = base.replace(path: '${base.path.replaceFirst(RegExp(r'/+$'), '')}/player_api.php',
+      queryParameters: {'username': widget.username, 'password': widget.password,
+        'action': 'get_simple_data_table', 'stream_id': id});
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', endpoint)..followRedirects = false..headers.addAll(apiHeaders);
+      final response = await client.send(request).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return null;
+      final body = await response.stream.bytesToString().timeout(const Duration(seconds: 15));
+      if (!_catchupAuthorized) return null;
+      final data = jsonDecode(body);
+      if (data is! Map || data['epg_listings'] is! List) return null;
+      final offsets = <Duration>{};
+      for (final row in data['epg_listings']) {
+        if (row is! Map) continue;
+        final stamp = int.tryParse('${row['start_timestamp']}');
+        if (stamp != programme.start.millisecondsSinceEpoch ~/ 1000) continue;
+        final raw = (row['start'] ?? '').toString().trim();
+        if (!RegExp(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$').hasMatch(raw)) continue;
+        final wall = DateTime.tryParse('${raw}Z');
+        if (wall == null) continue;
+        final offset = wall.difference(programme.start.toUtc());
+        if (offset.inMinutes >= -720 && offset.inMinutes <= 840 && offset.inSeconds % 60 == 0) offsets.add(offset);
+      }
+      return offsets.length == 1 ? offsets.single : null;
+    } catch (_) { return null; }
+    finally { client.close(); }
+  }
+
+  Future<void> _openCatchup() async {
+    final channel = _catchupChannel;
+    if (!_catchupAuthorized || _openingContent || _switching ||
+        !_catchup.supportsCatchup(channel) || ModalRoute.of(context)?.isCurrent != true) return;
+    final id = _liveId(channel);
+    final previousFocus = FocusManager.instance.primaryFocus;
+    setState(() => _openingContent = true);
+    try {
+      final programme = await Navigator.of(context).push<EpgProgramme>(MaterialPageRoute(
+        builder: (_) => CatchupPage(dns: widget.dnsUrl, username: widget.username,
+          password: widget.password, channel: channel, isAuthorized: () => _catchupAuthorized)));
+      if (programme == null || !_catchupAuthorized) return;
+      final offset = await _archiveOffset(id, programme);
+      if (!_catchupAuthorized) return;
+      if (offset == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+        return;
+      }
+      final uri = _catchup.buildPlaybackUri(dns: widget.dnsUrl, username: widget.username,
+        password: widget.password, channel: channel, programme: programme, serverUtcOffset: offset);
+      if (uri == null) return;
+      final alt = _catchup.buildPlaybackUri(dns: widget.dnsUrl, username: widget.username,
+        password: widget.password, channel: channel, programme: programme, serverUtcOffset: offset, extension: 'm3u8');
+      await _live.stop();
+      if (!_catchupAuthorized || ModalRoute.of(context)?.isCurrent != true) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlayerPage(
+        title: programme.title, url: uri.toString(), urlAlt: alt?.toString(), type: 'vod')));
+      // Resume only after the archive player has completed its shutdown.
+      // The PlayerPage shutdown contract must be updated before testing.
+      if (_catchupAuthorized && ModalRoute.of(context)?.isCurrent == true) {
+        await _live.playChannel(LiveChannel(title: (channel['name'] ?? '').toString(),
+          url: _urlLive(channel), urlAlt: _urlLive(channel, extension: 'm3u8')));
+      }
+    } catch (_) {
+      if (mounted && !_leaving) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+    } finally {
+      _returnedAt = DateTime.now();
+      if (mounted && !_leaving) {
+        setState(() => _openingContent = false);
+        if (previousFocus?.context != null && previousFocus!.canRequestFocus) previousFocus.requestFocus();
+      }
+    }
+  }
+
   String? _selectedLiveId;
   bool _fullscreen = false;
   bool _switching = false;
@@ -146,7 +240,7 @@ class _DState extends State<DashboardPage> {
   FocusNode? _previousLiveFocus;
 
   Future<void> _selectLive(dynamic item, {bool startup = false}) async {
-    if (!_authorized || _licenseUnavailable || _leaving || _switching || tab != 'live') return;
+    if (!_authorized || _licenseUnavailable || _leaving || _switching || _openingContent || tab != 'live') return;
     final id = _liveId(item);
     if (id.isEmpty) return;
     if (_selectedLiveId == id && _live.hasChannel && !_live.failed) {
@@ -180,7 +274,7 @@ class _DState extends State<DashboardPage> {
   }
 
   Future<void> _switchTab(String next) async {
-    if (_switching || _leaving || next == tab) return;
+    if (_switching || _leaving || _openingContent || next == tab) return;
     setState(() => _switching = true);
     try {
       if (tab == 'live') {
@@ -712,6 +806,7 @@ class _DState extends State<DashboardPage> {
               ListenableBuilder(listenable: _live, builder: (context, _) => Text(_live.channelName,
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: gold))),
               Flexible(child: SingleChildScrollView(child: _epgPanel(context))),
+              if (_catchup.supportsCatchup(_catchupChannel)) TextButton.icon(style: tvButtonStyle, onPressed: _openingContent ? null : _openCatchup, icon: const Icon(Icons.history), label: const Text('CATCH UP')),
               TextButton.icon(style: tvButtonStyle, onPressed: _expandLive, icon: const Icon(Icons.fullscreen), label: Text(l.fullscreen)),
             ]),
           )),
