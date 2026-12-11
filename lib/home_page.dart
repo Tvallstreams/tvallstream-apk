@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 244 ANDROID
+// home_page.dart - BUILD 245 ANDROID
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -7,7 +7,7 @@ import 'content_cache.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
-import 'language_selector.dart';
+import 'settings_page.dart';
 import 'l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -150,6 +150,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  String _settingsLabel(BuildContext context) => switch (
+      Localizations.localeOf(context).languageCode) {
+    'pt' => 'CONFIGURAÇÕES',
+    'es' => 'CONFIGURACIÓN',
+    'fr' => 'PARAMÈTRES',
+    'de' => 'EINSTELLUNGEN',
+    'it' => 'IMPOSTAZIONI',
+    'nl' => 'INSTELLINGEN',
+    _ => 'SETTINGS',
+  };
+
   String _clock(BuildContext context) {
     final local = MaterialLocalizations.of(context);
     final time = local.formatTimeOfDay(
@@ -264,6 +275,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted || !allowed || _leaving) return;
 
       await widget.onOpenAccount(context);
+    } finally {
+      if (mounted && !_leaving) {
+        setState(() => _opening = false);
+      }
+    }
+  }
+
+  Future<void> _openSettings() async {
+    if (!mounted || _opening || _checking || _leaving || _reloading ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+
+    setState(() => _opening = true);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => const SettingsPage(),
+      ));
     } finally {
       if (mounted && !_leaving) {
         setState(() => _opening = false);
@@ -492,7 +519,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               Text(_clock(context),
                                 style: TextStyle(color: gold,
                                   fontSize: narrow ? 14 : 18)),
-                              const LanguageSelector(),
                             ],
                           ),
                         ],
@@ -543,7 +569,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       SizedBox(height: narrow ? 8 : 25),
 
                       GridView.count(
-                        crossAxisCount: columns,
+                        crossAxisCount: landscape ? 4 : 2,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
@@ -566,6 +592,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                              compact: narrow,
                             onPressed:
                                 enabled ? _openAccount : null,
+                          ),
+                          _menuButton(
+                            label: _settingsLabel(context),
+                            icon: Icons.settings,
+                            large: false,
+                            compact: narrow,
+                            onPressed: !_opening && !_checking && !_leaving && !_reloading
+                                ? _openSettings : null,
                           ),
                           _menuButton(
                             label: l10n.exit.toUpperCase(),
