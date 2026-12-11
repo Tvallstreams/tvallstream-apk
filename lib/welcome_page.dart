@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 244 ANDROID
+// welcome_page.dart - BUILD 246 ANDROID
 
 import 'dart:io';
 import 'dart:async';
@@ -32,7 +32,6 @@ class _WState extends State<WelcomePage> {
   String deviceId = '';
   String fixedMac = '';
   String msg = '';
-  String activationToken = '';
 
   Timer? _renewalTimer;
   bool loading = true;
@@ -201,7 +200,7 @@ class _WState extends State<WelcomePage> {
           ).timeout(const Duration(seconds: 20));
           if (!mounted) return;
           if (supabase.auth.currentUser?.id != requestUid) {
-            setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
+            setState(() { deviceId = ''; loading = false; msg = 'retry'; });
             _scheduleRetry();
             return;
           }
@@ -210,23 +209,13 @@ class _WState extends State<WelcomePage> {
         }
         if (!mounted) return;
         if (supabase.auth.currentUser?.id != requestUid) {
-          setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
-          _scheduleRetry();
-          return;
-        }
-        final confirmation = await supabase.rpc(
-          'obter_confirmacao_ativacao',
-        ).timeout(const Duration(seconds: 20));
-        if (!mounted) return;
-        if (supabase.auth.currentUser?.id != requestUid) {
-          setState(() { deviceId = ''; loading = false; msg = 'retry'; activationToken = ''; });
+          setState(() { deviceId = ''; loading = false; msg = 'retry'; });
           _scheduleRetry();
           return;
         }
         setState(() {
-          activationToken = confirmation?.toString() ?? '';
           loading = false;
-          msg = activationToken.isEmpty ? 'retry' : 'activationPending';
+          msg = 'activationPending';
         });
         _scheduleRetry();
         return;
@@ -516,11 +505,6 @@ class _WState extends State<WelcomePage> {
                                           textAlign: TextAlign.center,
                                           style: TextStyle(color: gold, fontSize: 14),
                                         ),
-                                      ],
-                                      if (msg == 'activationPending' && activationToken.isNotEmpty) ...[
-                                        SizedBox(height: gap),
-                                        SelectableText(activationToken, textAlign: TextAlign.center,
-                                          style: const TextStyle(color: gold, fontSize: 14)),
                                       ],
                                       if (msg.isNotEmpty) ...[
                                         SizedBox(height: gap),
