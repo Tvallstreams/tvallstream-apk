@@ -1,19 +1,14 @@
-
-name: Build TVAllstream Android 244
+name: Build TVAllstream Android 245
 
 on:
   workflow_dispatch:
-  push:
-    branches: [build-244-android]
-    paths:
-      - '.github/workflows/build_apk.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-244-android'
+    if: github.ref == 'refs/heads/build-245-android'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -179,14 +174,14 @@ jobs:
         run: flutter gen-l10n
 
       - name: Analyze active Dart files
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/subscription_service.dart lib/subscription_overlay.dart lib/content_cache.dart lib/live_preview.dart lib/live_playback_controller.dart lib/epg_service.dart lib/catchup_service.dart lib/catchup_page.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/subscription_service.dart lib/subscription_overlay.dart lib/content_cache.dart lib/live_preview.dart lib/live_playback_controller.dart lib/epg_service.dart lib/catchup_service.dart lib/catchup_page.dart lib/stream_settings.dart lib/parental_control.dart lib/pin_dialog.dart lib/settings_page.dart
 
       - name: Build APK
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
-          flutter build apk --release --build-number=244 --build-name=1.0.244 --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build apk --release --build-number=245 --build-name=1.0.245 --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Sign and verify APK
         env:
@@ -207,9 +202,9 @@ jobs:
           tools=$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -x "$tools"
           mkdir -p dist
-          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-244-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
-          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-244-ANDROID-TEST-01.apk
-          "$tools" verify --print-certs dist/TVAllstream-BUILD-244-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
+          "$tools" sign --ks "$ks" --ks-type JKS --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out dist/TVAllstream-BUILD-245-ANDROID-TEST-01.apk build/app/outputs/flutter-apk/app-release.apk
+          "$tools" verify --verbose --print-certs dist/TVAllstream-BUILD-245-ANDROID-TEST-01.apk
+          "$tools" verify --print-certs dist/TVAllstream-BUILD-245-ANDROID-TEST-01.apk | grep -i 'f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13'
 
       - name: Verify APK version
         run: |
@@ -217,16 +212,16 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           aapt=$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)
           test -x "$aapt"
-          package_info=$("$aapt" dump badging dist/TVAllstream-BUILD-244-ANDROID-TEST-01.apk | sed -n '/^package:/p')
+          package_info=$("$aapt" dump badging dist/TVAllstream-BUILD-245-ANDROID-TEST-01.apk | sed -n '/^package:/p')
           echo "$package_info"
           printf '%s\n' "$package_info" | grep -F "name='com.example.tvallstream'"
-          printf '%s\n' "$package_info" | grep -F "versionCode='244'"
-          printf '%s\n' "$package_info" | grep -F "versionName='1.0.244'"
+          printf '%s\n' "$package_info" | grep -F "versionCode='245'"
+          printf '%s\n' "$package_info" | grep -F "versionName='1.0.245'"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-244-ANDROID-TEST-01
-          path: dist/TVAllstream-BUILD-244-ANDROID-TEST-01.apk
+          name: TVAllstream-BUILD-245-ANDROID-TEST-01
+          path: dist/TVAllstream-BUILD-245-ANDROID-TEST-01.apk
           if-no-files-found: error
           retention-days: 7
