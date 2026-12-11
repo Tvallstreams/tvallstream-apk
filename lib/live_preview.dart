@@ -1,4 +1,4 @@
-// live_preview.dart - BUILD 244 ANDROID
+// live_preview.dart - BUILD 247 ANDROID
 // TVAllstream - Integrated LIVE TV preview.
 
 import 'package:flutter/material.dart';
@@ -202,7 +202,10 @@ class _PreviewSurfaceState
                   ),
                 ),
 
-              if (widget.loading)
+              // BUILD 247:
+              // Show loading only in the small preview.
+              // No loading spinner in fullscreen LIVE TV.
+              if (widget.loading && !widget.fullscreen)
                 ColoredBox(
                   color: Colors.black87,
 
