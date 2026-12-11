@@ -1,5 +1,4 @@
-
-// main.dart - BUILD 244 ANDROID
+// main.dart - BUILD 245 ANDROID
 
 import 'dart:async';
 import 'dart:io';
@@ -15,6 +14,8 @@ import 'l10n/app_localizations.dart';
 import 'device_identity.dart';
 import 'subscription_service.dart';
 import 'subscription_overlay.dart';
+import 'stream_settings.dart';
+import 'parental_control.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,21 @@ Future<void> main() async {
     }
 
     await languageController.load();
+
+    // BUILD 245 - Restore LIVE stream preferences.
+    try {
+      await StreamSettings.instance.load();
+    } catch (_) {
+      debugPrint('[TVAllstream] STREAM_SETTINGS_ERROR');
+    }
+
+    // BUILD 245 - Restore parental protection.
+    // Protected playback must remain blocked if loading fails.
+    try {
+      await ParentalControl.instance.load();
+    } catch (_) {
+      debugPrint('[TVAllstream] PARENTAL_SETTINGS_ERROR');
+    }
 
     if (supabaseKey.isEmpty) {
       throw StateError('Configuracao em falta');
