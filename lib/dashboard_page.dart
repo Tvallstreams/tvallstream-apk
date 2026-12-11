@@ -196,7 +196,6 @@ class _DState extends State<DashboardPage> {
     final channel = _catchupChannel;
     if (!_catchupAuthorized || _openingContent || _switching ||
         !_catchup.supportsCatchup(channel) || ModalRoute.of(context)?.isCurrent != true) return;
-    if (!await _allowContent(channel) || !_catchupAuthorized || _openingContent) return;
     final id = _liveId(channel);
     final previousFocus = FocusManager.instance.primaryFocus;
     setState(() => _openingContent = true);
@@ -205,6 +204,7 @@ class _DState extends State<DashboardPage> {
         builder: (_) => CatchupPage(dns: widget.dnsUrl, username: widget.username,
           password: widget.password, channel: channel, isAuthorized: () => _catchupAuthorized)));
       if (programme == null || !_catchupAuthorized) return;
+      if (!await _allowContent(channel) || !_catchupAuthorized) return;
       final offset = await _archiveOffset(id, programme);
       if (!_catchupAuthorized) return;
       if (offset == null) {
@@ -656,16 +656,34 @@ class _DState extends State<DashboardPage> {
   DateTime _returnedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool get _backProtected => _pinPending || _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
 
+  Future<bool> _allowSeriesEpisode(BuildContext episodeContext, dynamic item) async {
+    if (!_contentAuthorized || tab != 'series' || !episodeContext.mounted) return false;
+    try {
+      final parental = ParentalControl.instance;
+      await parental.load();
+      if (!_contentAuthorized || tab != 'series' || !episodeContext.mounted ||
+          ModalRoute.of(episodeContext)?.isCurrent != true) return false;
+      final id = (item['category_id'] ?? '').toString();
+      final known = categories.any((c) => c['category_id'].toString() == id);
+      if (parental.enabled && (!known || parental.blockedCategories.contains(parental.categoryKey('series', id)))) {
+        if (await showPinDialog(episodeContext) == null) return false;
+      }
+      return _contentAuthorized && tab == 'series' && episodeContext.mounted &&
+          ModalRoute.of(episodeContext)?.isCurrent == true;
+    } catch (_) { return false; }
+  }
+
   Future<void> _open(dynamic it) async {
     if(!_authorized || _licenseUnavailable || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
     if (tab == 'live') { await _selectLive(it); return; }
-    if (_switching || !await _allowContent(it)) return;
+    if (_switching || (tab != 'series' && !await _allowContent(it))) return;
     if (!_contentAuthorized || _switching || _openingContent) return;
     final previousFocus = FocusManager.instance.primaryFocus;
     _openingContent = true;
     try {
     if(tab=='series'){
-      await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
+      await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password,
+        authorizeEpisode: (episodeContext) => _allowSeriesEpisode(episodeContext, it))));
     } else if(tab=='vod'){
       await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
     }
@@ -907,7 +925,8 @@ class _DState extends State<DashboardPage> {
 
 class SeriesPage extends StatefulWidget{
   final String seriesId; final String title; final String dns; final String username; final String password;
-  const SeriesPage({super.key, required this.seriesId, required this.title, required this.dns, required this.username, required this.password});
+  final Future<bool> Function(BuildContext) authorizeEpisode;
+  const SeriesPage({super.key, required this.seriesId, required this.title, required this.dns, required this.username, required this.password, required this.authorizeEpisode});
   @override State<SeriesPage> createState()=> _SState();
 }
 class _SState extends State<SeriesPage>{
@@ -941,6 +960,7 @@ class _SState extends State<SeriesPage>{
     if (_openingEpisode || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
     _openingEpisode = true;
     try {
+    if (!await widget.authorizeEpisode(context) || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
     final ext = (ep['container_extension'] ?? 'mkv').toString(); final epId = ep['id'];
     final url = '${widget.dns}/series/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$epId.$ext';
     
