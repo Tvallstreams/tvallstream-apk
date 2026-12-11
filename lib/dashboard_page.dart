@@ -16,6 +16,9 @@ import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/app_localizations.dart';
 import 'welcome_page.dart';
+import 'stream_settings.dart';
+import 'parental_control.dart';
+import 'pin_dialog.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
@@ -193,6 +196,7 @@ class _DState extends State<DashboardPage> {
     final channel = _catchupChannel;
     if (!_catchupAuthorized || _openingContent || _switching ||
         !_catchup.supportsCatchup(channel) || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!await _allowContent(channel) || !_catchupAuthorized || _openingContent) return;
     final id = _liveId(channel);
     final previousFocus = FocusManager.instance.primaryFocus;
     setState(() => _openingContent = true);
@@ -220,7 +224,7 @@ class _DState extends State<DashboardPage> {
       // The PlayerPage shutdown contract must be updated before testing.
       if (_catchupAuthorized && ModalRoute.of(context)?.isCurrent == true) {
         await _live.playChannel(LiveChannel(title: (channel['name'] ?? '').toString(),
-          url: _urlLive(channel), urlAlt: _urlLive(channel, extension: 'm3u8')));
+          url: _urlLive(channel), urlAlt: _urlLive(channel, extension: StreamSettings.instance.alternativeExtension)));
       }
     } catch (_) {
       if (mounted && !_leaving) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
@@ -250,8 +254,6 @@ class _DState extends State<DashboardPage> {
     _fullscreenZapping = true;
     try {
       final item = _fullscreenChannels[next];
-      final visibleIndex = filtered.indexWhere((entry) => _liveId(entry) == _liveId(item));
-      if (visibleIndex >= 0) setState(() => page = visibleIndex ~/ pageSize);
       await _selectLive(item);
     } catch (_) {
       if (mounted && !_leaving) {
@@ -263,6 +265,39 @@ class _DState extends State<DashboardPage> {
   }
 
 
+  bool _pinPending = false;
+  bool get _contentAuthorized => mounted && !_leaving && _authorized &&
+      !_licenseUnavailable && _dateValid &&
+      Supabase.instance.client.auth.currentUser?.id == _sessionUid && _sessionUid != null;
+
+  Future<bool> _allowContent(dynamic item) async {
+    if (!_contentAuthorized || _pinPending || ModalRoute.of(context)?.isCurrent != true) return false;
+    _pinPending = true;
+    final section = tab;
+    try {
+      final parental = ParentalControl.instance;
+      await parental.load();
+      if (!_contentAuthorized || tab != section || ModalRoute.of(context)?.isCurrent != true) return false;
+      final id = (item['category_id'] ?? '').toString();
+      final matching = categories.where((c) => c['category_id'].toString() == id);
+      final category = matching.isEmpty ? null : matching.first;
+      bool adult(dynamic value) => ['1', 'true', 'yes'].contains(value.toString().toLowerCase());
+      final protected = parental.requiresPin(section: section, categoryId: id,
+        categoryName: (category?['category_name'] ?? '').toString(),
+        contentName: (item['name'] ?? '').toString(),
+        providerAdult: adult(item['is_adult']) || adult(category?['is_adult']));
+      // Missing category metadata must not silently bypass protection.
+      if (protected || category == null) {
+        final pin = await showPinDialog(context);
+        if (pin == null) return false;
+      }
+      return _contentAuthorized && tab == section && ModalRoute.of(context)?.isCurrent == true;
+    } catch (_) {
+      if (mounted && !_leaving) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+      return false;
+    } finally { _pinPending = false; }
+  }
+
   Future<void> _selectLive(dynamic item, {bool startup = false}) async {
     if (!_authorized || _licenseUnavailable || _leaving || _switching || _openingContent || tab != 'live') return;
     final id = _liveId(item);
@@ -271,10 +306,12 @@ class _DState extends State<DashboardPage> {
       if (!_live.loading) _expandLive();
       return;
     }
+    if (!await _allowContent(item)) return;
+    if (!_contentAuthorized || tab != 'live' || _switching || _openingContent) return;
     setState(() => _selectedLiveId = id);
     _startEpg(id);
     final channel = LiveChannel(title: (item['name'] ?? 'Canal').toString(),
-        url: _urlLive(item), urlAlt: _urlLive(item, extension: 'm3u8'));
+        url: _urlLive(item), urlAlt: _urlLive(item, extension: StreamSettings.instance.alternativeExtension));
     final pending = _live.playChannel(channel);
     if (startup) _expandLive();
     await pending;
@@ -292,14 +329,18 @@ class _DState extends State<DashboardPage> {
     setState(() => _fullscreen = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _leaving) return;
+      final index = filtered.indexWhere((item) => _liveId(item) == _selectedLiveId);
+      if (index >= 0 && scrollCtrl.hasClients) {
+        scrollCtrl.jumpTo((index * 64.0).clamp(0.0, scrollCtrl.position.maxScrollExtent).toDouble());
+      }
       final node = _previousLiveFocus;
-      if (node?.context != null && node!.canRequestFocus) { node.requestFocus(); }
+      if (index < 0 && node?.context != null && node!.canRequestFocus) { node.requestFocus(); }
       else { _homeFocus.requestFocus(); }
     });
   }
 
   Future<void> _switchTab(String next) async {
-    if (_switching || _leaving || _openingContent || next == tab) return;
+    if (_switching || _leaving || _openingContent || _pinPending || next == tab) return;
     setState(() => _switching = true);
     try {
       if (tab == 'live') {
@@ -416,7 +457,7 @@ class _DState extends State<DashboardPage> {
       return;
     }
     final item = allItems[index];
-    setState(() { selCat = 'all'; query = ''; page = index ~/ pageSize; _filteredCache = null; });
+    setState(() { selCat = 'all'; query = ''; page = 0; _filteredCache = null; });
     await _selectLive(item, startup: true);
   }
 
@@ -605,7 +646,7 @@ class _DState extends State<DashboardPage> {
   }
   void resetScroll() { if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0); }
   void selectCategory(String id) { setState(() { selCat = id; page = 0; _filteredCache = null; }); resetScroll(); }
-  String _urlLive(dynamic it, {String extension = 'ts'}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$extension'; }
+  String _urlLive(dynamic it, {String? extension}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.${extension ?? StreamSettings.instance.extension}'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
 
   final GlobalKey _zapTargetKey = GlobalKey();
@@ -613,12 +654,13 @@ class _DState extends State<DashboardPage> {
   String? _zapFocusKey;
   bool _openingContent = false;
   DateTime _returnedAt = DateTime.fromMillisecondsSinceEpoch(0);
-  bool get _backProtected => _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
+  bool get _backProtected => _pinPending || _openingContent || DateTime.now().difference(_returnedAt).inMilliseconds < 700;
 
   Future<void> _open(dynamic it) async {
     if(!_authorized || _licenseUnavailable || _leaving || _openingContent || ModalRoute.of(context)?.isCurrent != true) return;
     if (tab == 'live') { await _selectLive(it); return; }
-    if (_switching) return;
+    if (_switching || !await _allowContent(it)) return;
+    if (!_contentAuthorized || _switching || _openingContent) return;
     final previousFocus = FocusManager.instance.primaryFocus;
     _openingContent = true;
     try {
@@ -626,35 +668,6 @@ class _DState extends State<DashboardPage> {
       await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password)));
     } else if(tab=='vod'){
       await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
-    } else {
-      final channels = List<dynamic>.of(filtered);
-      final initial = channels.indexOf(it);
-      if (initial < 0) return;
-      final uid = Supabase.instance.client.auth.currentUser?.id;
-      final storageKey = 'last_live_v1_${uid}_${widget.mac}';
-      final last = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => PlayerPage(
-        title: it['name'] ?? 'Canal', url: _urlLive(it),
-        urlAlt: _urlLive(it, extension: 'm3u8'), type: 'live',
-        channelCount: channels.length, initialChannelIndex: initial,
-        onLiveChannelReady: (index) {
-          if (uid == null || !mounted || _leaving || !_authorized ||
-              Supabase.instance.client.auth.currentUser?.id != uid ||
-              index < 0 || index >= channels.length) return;
-          unawaited(_saveLastLive(storageKey, _liveId(channels[index])));
-        },
-        channelAt: (index) {
-          final channel = channels[index];
-          return LiveChannel(title: (channel['name'] ?? 'Canal').toString(),
-            url: _urlLive(channel), urlAlt: _urlLive(channel, extension: 'm3u8'));
-        },
-      )));
-      if (mounted && !_leaving && last != null && last >= 0 && last < channels.length && last != initial) {
-        final target = filtered.indexOf(channels[last]);
-        if (target >= 0) {
-          setState(() { page = target ~/ pageSize; _zapFocusKey = itemKey(channels[last]); });
-          resetScroll();
-        }
-      }
     }
     } finally {
       _openingContent = false;
@@ -784,7 +797,7 @@ class _DState extends State<DashboardPage> {
             Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: _retryLoad, child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: tab == 'live' ? ListView.builder(
-              controller: scrollCtrl, itemCount: visible.length,
+              controller: scrollCtrl, itemExtent: 64, itemCount: visible.length,
               itemBuilder: (context, i) {
                 final item = visible[i];
                 final selected = _selectedLiveId == _liveId(item);
@@ -854,9 +867,25 @@ class _DState extends State<DashboardPage> {
        )),
        ]))))))));
   }
+  Future<void> _toggleCategoryLock(String id) async {
+    if (_pinPending || !_contentAuthorized) return;
+    _pinPending = true;
+    final section = tab;
+    try {
+      final parental = ParentalControl.instance;
+      final pin = await showPinDialog(context);
+      if (pin == null || !_contentAuthorized || tab != section) return;
+      final blocked = parental.blockedCategories.contains(parental.categoryKey(section, id));
+      await parental.setCategoryBlocked(section: section, categoryId: id, blocked: !blocked, pin: pin);
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
+    } finally { _pinPending = false; }
+  }
+
   Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    child: TextButton(
+    child: Row(children: [Expanded(child: TextButton(
       style: tvButtonStyle.copyWith(
         alignment: Alignment.centerLeft,
         backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selCat == id ? const Color(0xFF665522) : Colors.transparent),
@@ -867,7 +896,12 @@ class _DState extends State<DashboardPage> {
         Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
         if (selCat == id) const Icon(Icons.check, size: 16),
       ]),
-    ),
+    )),
+    if (!['all', 'favorites', 'recent'].contains(id))
+      IconButton(style: tvButtonStyle, onPressed: () => _toggleCategoryLock(id),
+        icon: Icon(ParentalControl.instance.blockedCategories.contains(
+          ParentalControl.instance.categoryKey(tab, id)) ? Icons.lock : Icons.lock_open, size: 18)),
+    ]),
   );
 }
 
