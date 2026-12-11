@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'welcome_page.dart';
 import 'secure_session_storage.dart';
 import 'language_controller.dart';
@@ -38,15 +39,12 @@ Future<void> main() async {
 
     await languageController.load();
 
-    // BUILD 245 - Restore LIVE stream preferences.
     try {
       await StreamSettings.instance.load();
     } catch (_) {
       debugPrint('[TVAllstream] STREAM_SETTINGS_ERROR');
     }
 
-    // BUILD 245 - Restore parental protection.
-    // Protected playback must remain blocked if loading fails.
     try {
       await ParentalControl.instance.load();
     } catch (_) {
@@ -152,13 +150,27 @@ class _SubscriptionNoticesState
   int _generation = 0;
   int? _days;
 
-  bool _expired = false;
+  // Independent subscription authorities.
+  bool _supabaseExpired = false;
+  bool _providerExpired = false;
+
+  bool get _expired =>
+      _supabaseExpired || _providerExpired;
+
   bool _renewed = false;
 
   String? _uid;
-
-  // Existing device identity for the expired screen.
   String? _fixedMac;
+
+  final Stopwatch _providerClock = Stopwatch();
+
+  bool _providerChecked = false;
+
+  static const _providerInterval =
+      Duration(minutes: 5);
+
+  static const _expiredProviderInterval =
+      Duration(seconds: 60);
 
   @override
   void initState() {
@@ -182,8 +194,14 @@ class _SubscriptionNoticesState
 
           _clear();
 
+          _providerChecked = false;
+          _providerClock
+            ..stop()
+            ..reset();
+
           setState(() {
-            _expired = false;
+            _supabaseExpired = false;
+            _providerExpired = false;
             _fixedMac = null;
           });
 
@@ -195,7 +213,6 @@ class _SubscriptionNoticesState
       },
     );
 
-    // Subscription verification through Supabase only.
     _poll = Timer.periodic(
       const Duration(seconds: 60),
       (_) => unawaited(_check()),
@@ -218,18 +235,29 @@ class _SubscriptionNoticesState
     }
   }
 
-  void _setExpired(bool value) {
-    if (!mounted) return;
+  void _showRenewed() {
+    if (!mounted || _expired) return;
 
-    if (value) {
-      _clear();
-    }
+    _clear();
 
-    if (_expired != value) {
-      setState(() {
-        _expired = value;
-      });
-    }
+    setState(() {
+      _renewed = true;
+    });
+
+    _hide = Timer(
+      const Duration(seconds: 10),
+      _clear,
+    );
+  }
+
+  bool get _providerDue {
+    if (!_providerChecked) return true;
+
+    final interval = _providerExpired
+        ? _expiredProviderInterval
+        : _providerInterval;
+
+    return _providerClock.elapsed >= interval;
   }
 
   @override
@@ -242,6 +270,7 @@ class _SubscriptionNoticesState
       _generation++;
       _clear();
     } else {
+      _providerChecked = false;
       unawaited(_check());
     }
   }
@@ -273,56 +302,150 @@ class _SubscriptionNoticesState
         return;
       }
 
-      // Supabase is the subscription authority.
-      // No periodic IPTV provider authentication request.
       final result = await _service.check(
         fixedMac: mac,
       );
 
       if (!current()) return;
 
-      if (result.status == SubscriptionStatus.expired) {
-        // Reuse the exact MAC validated by SubscriptionService.
-        // Never generate a new device identity.
+      final wasExpired = _expired;
+      final wasSupabaseExpired = _supabaseExpired;
+
+      // Supabase remains the device/license authority.
+      if (result.status == SubscriptionStatus.unlinked ||
+          result.status == SubscriptionStatus.invalid) {
+
         _clear();
 
-        if (!_expired || _fixedMac != mac) {
-          setState(() {
-            _fixedMac = mac;
-            _expired = true;
-          });
-        }
+        _providerChecked = false;
+        _providerClock
+          ..stop()
+          ..reset();
+
+        setState(() {
+          _supabaseExpired = false;
+          _providerExpired = false;
+          _fixedMac = null;
+        });
+
+        return;
+      }
+
+      // Communication errors never prove renewal.
+      if (result.status == SubscriptionStatus.unavailable) {
+        _clear();
+        return;
+      }
+
+      if (result.status == SubscriptionStatus.expired) {
+        _clear();
+
+        setState(() {
+          _fixedMac = mac;
+          _supabaseExpired = true;
+        });
 
         return;
       }
 
       if (result.status != SubscriptionStatus.active) {
-        if (result.status == SubscriptionStatus.unlinked ||
-            result.status == SubscriptionStatus.invalid) {
-          _setExpired(false);
+        return;
+      }
+
+      // Verify IPTV independently.
+      // A Supabase renewal also forces a fresh provider check.
+      if (_providerDue || wasSupabaseExpired) {
+        _providerChecked = true;
+
+        _providerClock
+          ..reset()
+          ..start();
+
+        final provider = await _service.checkProvider(
+          fixedMac: mac,
+        );
+
+        if (!current()) return;
+
+        // Revalidate the Supabase association after
+        // the asynchronous provider request.
+        final latest = await _service.check(
+          fixedMac: mac,
+        );
+
+        if (!current()) return;
+
+        if (latest.status == SubscriptionStatus.expired) {
+          _clear();
+
+          setState(() {
+            _fixedMac = mac;
+            _supabaseExpired = true;
+          });
+
+          return;
         }
 
-        // A temporary communication failure is not
-        // proof of expiration or renewal.
+        if (latest.status == SubscriptionStatus.unlinked ||
+            latest.status == SubscriptionStatus.invalid) {
+          _clear();
+
+          _providerChecked = false;
+
+          setState(() {
+            _supabaseExpired = false;
+            _providerExpired = false;
+            _fixedMac = null;
+          });
+
+          return;
+        }
+
+        if (latest.status != SubscriptionStatus.active) {
+          _clear();
+          return;
+        }
+
+        if (provider.status == ProviderStatus.expired) {
+          _clear();
+
+          setState(() {
+            _fixedMac = mac;
+            _supabaseExpired = false;
+            _providerExpired = true;
+          });
+
+          return;
+        }
+
+        if (provider.status == ProviderStatus.active) {
+          setState(() {
+            _providerExpired = false;
+            _supabaseExpired = false;
+          });
+        } else {
+          // HTTP errors, rejected credentials and
+          // unavailable responses do not prove renewal.
+          // Preserve any confirmed IPTV expiration.
+          setState(() {
+            _supabaseExpired = false;
+          });
+        }
+      } else {
+        if (_supabaseExpired) {
+          setState(() {
+            _supabaseExpired = false;
+          });
+        }
+      }
+
+      if (_expired) {
         _clear();
         return;
       }
 
-      // Renewal confirmed by Supabase.
-      // Never wait for the IPTV provider to respond.
-      if (_expired) {
-        _clear();
-
-        setState(() {
-          _expired = false;
-          _renewed = true;
-        });
-
-        _hide = Timer(
-          const Duration(seconds: 10),
-          _clear,
-        );
-
+      if (wasExpired) {
+        _showRenewed();
         return;
       }
 
@@ -335,7 +458,7 @@ class _SubscriptionNoticesState
         return;
       }
 
-      // Display the expiration notice once per day.
+      // Existing daily expiration warning.
       final today = DateTime.now();
 
       final dayKey =
@@ -368,8 +491,6 @@ class _SubscriptionNoticesState
       await prefs.setBool(key, true);
 
     } catch (_) {
-      // Never expose credentials or interrupt playback
-      // because of a subscription notice failure.
       debugPrint(
         '[TVAllstream] SUBSCRIPTION_CHECK_ERROR',
       );
@@ -391,6 +512,7 @@ class _SubscriptionNoticesState
     _poll?.cancel();
     _hide?.cancel();
     _auth?.cancel();
+    _providerClock.stop();
 
     super.dispose();
   }
