@@ -1,5 +1,5 @@
 
-// account_page.dart - BUILD 244 ANDROID
+// account_page.dart - BUILD 245 ANDROID
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -32,6 +32,7 @@ class _AccountPageState extends State<AccountPage> {
   static const gold = Color(0xFFFFD700);
 
   SubscriptionState? _state;
+  ProviderSubscriptionState? _provider;
   Timer? _timer;
   bool _checking = false;
 
@@ -65,14 +66,19 @@ class _AccountPageState extends State<AccountPage> {
                 );
 
       if (!mounted) return;
-
+      final provider = result.status == SubscriptionStatus.active &&
+              client.auth.currentUser?.id == widget.deviceId
+          ? await const SubscriptionService().checkProvider(
+              fixedMac: widget.fixedMac,
+            )
+          : null;
+      if (!mounted) return;
+      final sameUser = client.auth.currentUser?.id == widget.deviceId;
       setState(() {
-        _state =
-            client.auth.currentUser?.id == widget.deviceId
-                ? result
-                : const SubscriptionState(
-                    SubscriptionStatus.invalid,
-                  );
+        _state = sameUser ? result : const SubscriptionState(
+          SubscriptionStatus.invalid,
+        );
+        _provider = sameUser ? provider : null;
       });
     } finally {
       _checking = false;
@@ -92,6 +98,7 @@ class _AccountPageState extends State<AccountPage> {
           'Subscrição ativa',
           'Subscrição expirada',
           'Estado por confirmar',
+          'Acesso recusado',
         ];
 
       case 'es':
@@ -99,6 +106,7 @@ class _AccountPageState extends State<AccountPage> {
           'Suscripción activa',
           'Suscripción vencida',
           'Estado por confirmar',
+          'Acceso rechazado',
         ];
 
       case 'fr':
@@ -106,6 +114,7 @@ class _AccountPageState extends State<AccountPage> {
           'Abonnement actif',
           'Abonnement expiré',
           'État à confirmer',
+          'Accès refusé',
         ];
 
       case 'de':
@@ -113,6 +122,7 @@ class _AccountPageState extends State<AccountPage> {
           'Abonnement aktiv',
           'Abonnement abgelaufen',
           'Status unbestätigt',
+          'Zugriff verweigert',
         ];
 
       case 'it':
@@ -120,6 +130,7 @@ class _AccountPageState extends State<AccountPage> {
           'Abbonamento attivo',
           'Abbonamento scaduto',
           'Stato da confermare',
+          'Accesso negato',
         ];
 
       case 'nl':
@@ -127,6 +138,7 @@ class _AccountPageState extends State<AccountPage> {
           'Abonnement actief',
           'Abonnement verlopen',
           'Status onbevestigd',
+          'Toegang geweigerd',
         ];
 
       default:
@@ -134,6 +146,7 @@ class _AccountPageState extends State<AccountPage> {
           'Subscription active',
           'Subscription expired',
           'Status unconfirmed',
+          'Subscription rejected',
         ];
     }
   }
@@ -147,13 +160,15 @@ class _AccountPageState extends State<AccountPage> {
     final t = AppLocalizations.of(context);
     final status = _state?.status;
 
-    final active =
-        status == SubscriptionStatus.active;
-
-    final expired =
+    final linked = status == SubscriptionStatus.active ||
         status == SubscriptionStatus.expired;
-
-    final linked = active || expired;
+    final active = status == SubscriptionStatus.active &&
+        _provider?.status == ProviderStatus.active;
+    final expired = status == SubscriptionStatus.expired ||
+        (status == SubscriptionStatus.active &&
+            _provider?.status == ProviderStatus.expired);
+    final rejected = status == SubscriptionStatus.active &&
+        _provider?.status == ProviderStatus.rejected;
 
     final labels = _labels(
       Localizations.localeOf(context),
@@ -182,11 +197,13 @@ class _AccountPageState extends State<AccountPage> {
         ? labels[0]
         : expired
             ? labels[1]
-            : labels[2];
+            : rejected
+                ? labels[3]
+                : labels[2];
 
     final statusColor = active
         ? Colors.greenAccent
-        : expired
+        : (expired || rejected)
             ? Colors.redAccent
             : gold;
 
