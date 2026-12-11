@@ -1,4 +1,4 @@
-// player_page.dart - BUILD 244 ANDROID
+// player_page.dart - BUILD 246 ANDROID
 
 import 'dart:async';
 import 'l10n/app_localizations.dart';
@@ -88,7 +88,11 @@ class _PState extends State<PlayerPage> {
         if (mounted) setState(() => _showChannelName = false);
       });
     } finally {
-      _zapping = false;
+      if (mounted && !_leaving) {
+        setState(() => _zapping = false);
+      } else {
+        _zapping = false;
+      }
     }
   }
 
@@ -705,7 +709,7 @@ class _PState extends State<PlayerPage> {
                 fit: BoxFit.contain,
               ),
 
-            if (loading)
+            if (loading && !_zapping)
               Container(
                 color: Colors.black87,
                 child: Center(
@@ -736,9 +740,9 @@ class _PState extends State<PlayerPage> {
                   ),
                 ),
               )
-            else if (failed || vc == null)
+            else if (!loading && (failed || vc == null))
               _errorScreen()
-            else
+            else if (!loading)
               _videoControls(),
             if (_showChannelName && !showControls && !failed)
               Positioned(top: 20, left: 24, right: 24, child: IgnorePointer(
