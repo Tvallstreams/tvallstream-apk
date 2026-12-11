@@ -1,4 +1,4 @@
-// live_playback_controller.dart - BUILD 244 ANDROID
+// live_playback_controller.dart - BUILD 245 ANDROID
 // TVAllstream - Integrated LIVE TV playback controller.
 
 import 'dart:async';
@@ -131,7 +131,8 @@ class LivePlaybackController extends ChangeNotifier {
     _notify();
 
     return _enqueue(() async {
-      await _releasePlayer();
+      if (!_current(generation)) return;
+      await _stopForSwitch();
 
       if (!_current(generation)) return;
 
@@ -204,10 +205,10 @@ class LivePlaybackController extends ChangeNotifier {
       bool opening = true;
 
       try {
-        final player = Player();
+        final player = _player ?? Player();
 
         _player = player;
-        _controller = VideoController(player);
+        _controller ??= VideoController(player);
 
         bool active() =>
             _current(generation) &&
@@ -497,6 +498,25 @@ class LivePlaybackController extends ChangeNotifier {
         }
       }
     });
+  }
+
+  // Keep the video surface and engine, but stop the previous stream
+  // before opening another one. Failed stops force a full release.
+  Future<void> _stopForSwitch() async {
+    final player = _player;
+    final subscriptions = List<StreamSubscription<dynamic>>.of(_subscriptions);
+    _subscriptions.clear();
+    for (final subscription in subscriptions) {
+      try {
+        await subscription.cancel();
+      } catch (_) {}
+    }
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (_) {
+      await _releasePlayer();
+    }
   }
 
   Future<void> _releasePlayer() async {
