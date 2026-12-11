@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 244 ANDROID
+// dashboard_page.dart - BUILD 245 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -742,7 +742,9 @@ class _DState extends State<DashboardPage> {
     final items = filtered;
     final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
     final current = page.clamp(0, pages - 1).toInt();
-    final visible = items.skip(current * pageSize).take(pageSize).toList();
+    final visible = tab == 'live'
+        ? items
+        : items.skip(current * pageSize).take(pageSize).toList();
     final allLabel = tab == 'live' ? l.allChannels : tab == 'vod' ? l.allMovies : l.allSeries;
     final section = tab == 'live' ? l.liveTv : tab == 'vod' ? l.movies : l.series;
     return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _handleBack(); }, child: Scaffold(
@@ -817,7 +819,8 @@ class _DState extends State<DashboardPage> {
                 ]));
               },
             ))),
-            Padding(padding: const EdgeInsets.all(8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (tab != 'live')
+              Padding(padding: const EdgeInsets.all(8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               OutlinedButton(style: tvButtonStyle, onPressed: current > 0 ? () { setState(() => page = current - 1); resetScroll(); } : null, child: Text(l.previous)),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('${current + 1} / $pages')),
               OutlinedButton(style: tvButtonStyle, onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
