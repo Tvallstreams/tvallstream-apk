@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 251 ANDROID - ACTIVATION FIX
+// welcome_page.dart - BUILD 252 ANDROID - 6-PAIR DEVICE ID
 
 import 'dart:io';
 import 'dart:async';
