@@ -1,4 +1,4 @@
-// live_playback_controller.dart - BUILD 248 ANDROID
+// live_playback_controller.dart - BUILD 249 ANDROID
 // TVAllstream - Integrated LIVE TV playback controller.
 
 import 'dart:async';
@@ -215,9 +215,28 @@ class LivePlaybackController extends ChangeNotifier {
       bool opening = true;
 
       try {
-        final player = _player ?? Player();
+        final existingPlayer = _player;
+        final player = existingPlayer ?? Player();
 
         _player = player;
+        if (existingPlayer == null) {
+          // LIVE only: reduce the cache pause threshold without
+          // disabling buffering or changing the decoder.
+          final platform = player.platform;
+          if (platform is NativePlayer) {
+            try {
+              await platform.setProperty('cache-pause-wait', '0.5');
+              await platform.setProperty('cache-pause-initial', 'no');
+              debugPrint('[TVAllstream][LIVE] low_latency_cache_applied');
+            } catch (_) {
+              debugPrint('[TVAllstream][LIVE] low_latency_cache_unavailable');
+            }
+          }
+        }
+        if (!_current(generation)) {
+          await _releasePlayer();
+          return;
+        }
         _controller ??= VideoController(player);
 
         bool active() =>
