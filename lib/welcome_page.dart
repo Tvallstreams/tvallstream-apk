@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 248 ANDROID
+// welcome_page.dart - BUILD 251 ANDROID - ACTIVATION FIX
 
 import 'dart:io';
 import 'dart:async';
@@ -131,6 +131,13 @@ class _WState extends State<WelcomePage> {
     });
   }
 
+  Future<void> _enter() async {
+    if (loading) return;
+    _renewalTimer?.cancel();
+    setState(() => loading = true);
+    await _prepare(explicitActivation: true);
+  }
+
   Future<void> _go({bool confirmRecovery = true}) async {
     if (loading) return;
     _renewalTimer?.cancel();
@@ -169,6 +176,7 @@ class _WState extends State<WelcomePage> {
         setState(() {
           loading = false;
           msg = state.status == SubscriptionStatus.invalid ? 'error' : 'connectionError';
+          if (state.status == SubscriptionStatus.unavailable) deviceId = '';
         });
         if (state.status == SubscriptionStatus.unavailable) _scheduleRetry();
         return;
@@ -198,7 +206,7 @@ class _WState extends State<WelcomePage> {
         // Register an unlinked Android session without requiring ENTER.
         // Recovery confirmation remains an explicit user action.
         if (Platform.isAndroid || confirmRecovery) {
-          await supabase.rpc(
+          final accepted = await supabase.rpc(
             'registar_pedido_ativacao',
             params: {'p_mac': fixedMac},
           ).timeout(const Duration(seconds: 20));
@@ -208,12 +216,38 @@ class _WState extends State<WelcomePage> {
             _scheduleRetry();
             return;
           }
+          if (accepted != true) {
+            final pending = await supabase.rpc(
+              'verificar_pedido_ativacao',
+              params: {'p_mac': fixedMac},
+            ).timeout(const Duration(seconds: 20));
+            if (!mounted) return;
+            if (supabase.auth.currentUser?.id != requestUid) {
+              setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+              _scheduleRetry();
+              return;
+            }
+            if (pending != true) {
+              debugPrint('[TVAllstream][Activation] REQUEST_NOT_ACCEPTED');
+              setState(() { loading = false; msg = 'retry'; });
+              _scheduleRetry();
+              return;
+            }
+            debugPrint('[TVAllstream][Activation] REQUEST_ALREADY_PENDING');
+          } else {
+            debugPrint('[TVAllstream][Activation] REQUEST_ACCEPTED');
+          }
           if (confirmRecovery) {
             await supabase.rpc('confirmar_recuperacao')
                 .timeout(const Duration(seconds: 20));
           }
         }
         if (!mounted) return;
+        if (!Platform.isAndroid && !confirmRecovery) {
+          setState(() { loading = false; msg = 'installationUnknown'; });
+          _scheduleRetry();
+          return;
+        }
         if (supabase.auth.currentUser?.id != requestUid) {
           setState(() { deviceId = ''; loading = false; msg = 'retry'; });
           _scheduleRetry();
@@ -365,6 +399,7 @@ class _WState extends State<WelcomePage> {
       if (!mounted) return;
 
       setState(() {
+        deviceId = '';
         loading = false;
         msg = 'connectionError';
       });
@@ -390,7 +425,7 @@ class _WState extends State<WelcomePage> {
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.gameButtonA) {
-      if (!loading) _go();
+      if (!loading) _enter();
       return KeyEventResult.handled;
     }
 
@@ -528,7 +563,7 @@ class _WState extends State<WelcomePage> {
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: loading ? null : () => _go(),
+                            onPressed: loading ? null : _enter,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: gold,
                               foregroundColor: Colors.black,
