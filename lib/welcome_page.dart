@@ -1,4 +1,4 @@
-// welcome_page.dart - BUILD 246 ANDROID
+// welcome_page.dart - BUILD 248 ANDROID
 
 import 'dart:io';
 import 'dart:async';
@@ -77,7 +77,9 @@ class _WState extends State<WelcomePage> {
         return;
       }
 
-      final status = explicitActivation
+      // Android may register a new installation automatically. SessionGuard
+      // still refuses to replace a known or mismatched identity.
+      final status = (Platform.isAndroid || explicitActivation)
           ? await SessionGuard.instance.requestActivation()
           : await SessionGuard.instance.ensureSession();
       if (!mounted) return;
@@ -193,7 +195,9 @@ class _WState extends State<WelcomePage> {
           return;
         }
         final requestUid = deviceId;
-        if (confirmRecovery) {
+        // Register an unlinked Android session without requiring ENTER.
+        // Recovery confirmation remains an explicit user action.
+        if (Platform.isAndroid || confirmRecovery) {
           await supabase.rpc(
             'registar_pedido_ativacao',
             params: {'p_mac': fixedMac},
@@ -204,8 +208,10 @@ class _WState extends State<WelcomePage> {
             _scheduleRetry();
             return;
           }
-          await supabase.rpc('confirmar_recuperacao')
-              .timeout(const Duration(seconds: 20));
+          if (confirmRecovery) {
+            await supabase.rpc('confirmar_recuperacao')
+                .timeout(const Duration(seconds: 20));
+          }
         }
         if (!mounted) return;
         if (supabase.auth.currentUser?.id != requestUid) {
