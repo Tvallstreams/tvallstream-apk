@@ -1,6 +1,7 @@
-// device_identity.dart
-// TVAllstream - BUILD 229 ANDROID
-// Identificacao persistente do aparelho.
+
+ // device_identity.dart
+// TVAllstream - BUILD 252 ANDROID
+// Identificacao persistente do aparelho - 6 grupos.
 
 import 'dart:io';
 import 'dart:convert';
@@ -52,7 +53,7 @@ class DeviceIdentity {
       final hash = sha256.convert(bytes);
 
       final mac = hash.bytes
-          .take(8)
+          .take(6)
           .map(
             (byte) => byte
                 .toRadixString(16)
@@ -61,7 +62,7 @@ class DeviceIdentity {
           .join(':');
 
       final validMac = RegExp(
-        r'^[0-9a-f]{2}(:[0-9a-f]{2}){7}$',
+        r'^[0-9a-f]{2}(:[0-9a-f]{2}){5}$',
       );
 
       if (!validMac.hasMatch(mac)) {
