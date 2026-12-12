@@ -1,4 +1,4 @@
-// live_playback_controller.dart - BUILD 245 ANDROID
+// live_playback_controller.dart - BUILD 248 ANDROID
 // TVAllstream - Integrated LIVE TV playback controller.
 
 import 'dart:async';
@@ -119,6 +119,7 @@ class LivePlaybackController extends ChangeNotifier {
     _reconnectTimer = null;
 
     final generation = ++_generation;
+    final switchClock = Stopwatch()..start();
 
     _channel = channel;
     _loading = true;
@@ -132,7 +133,10 @@ class LivePlaybackController extends ChangeNotifier {
 
     return _enqueue(() async {
       if (!_current(generation)) return;
+      debugPrint('[TVAllstream][LIVE][$generation] queue_ms=${switchClock.elapsedMilliseconds}');
+      final stopClock = Stopwatch()..start();
       await _stopForSwitch();
+      debugPrint('[TVAllstream][LIVE][$generation] stop_ms=${stopClock.elapsedMilliseconds}');
 
       if (!_current(generation)) return;
 
@@ -140,6 +144,9 @@ class LivePlaybackController extends ChangeNotifier {
         generation,
         channel,
       );
+      if (_current(generation)) {
+        debugPrint('[TVAllstream][LIVE][$generation] total_ms=${switchClock.elapsedMilliseconds} failed=$_failed');
+      }
     });
   }
 
@@ -201,6 +208,9 @@ class LivePlaybackController extends ChangeNotifier {
       }
 
       final ready = Completer<void>();
+      final openClock = Stopwatch();
+      final format = uri.path.toLowerCase().endsWith('.m3u8') ? 'HLS' :
+          uri.path.toLowerCase().endsWith('.ts') ? 'MPEG-TS' : 'OTHER';
 
       bool opening = true;
 
@@ -229,6 +239,7 @@ class LivePlaybackController extends ChangeNotifier {
 
             if (value > Duration.zero &&
                 !ready.isCompleted) {
+              debugPrint('[TVAllstream][LIVE][$generation] $format position_ms=${openClock.elapsedMilliseconds}');
               ready.complete();
             }
 
@@ -290,6 +301,7 @@ class LivePlaybackController extends ChangeNotifier {
 
         _notify();
 
+        openClock.start();
         await Future.wait<void>([
           ready.future,
 
@@ -307,6 +319,7 @@ class LivePlaybackController extends ChangeNotifier {
           const Duration(seconds: 25),
         );
 
+        debugPrint('[TVAllstream][LIVE][$generation] $format ready_ms=${openClock.elapsedMilliseconds}');
         opening = false;
 
         if (!active()) {
@@ -334,6 +347,7 @@ class LivePlaybackController extends ChangeNotifier {
 
         return;
       } catch (_) {
+        debugPrint('[TVAllstream][LIVE][$generation] $format failed_ms=${openClock.elapsedMilliseconds}');
         opening = false;
 
         await _releasePlayer();
