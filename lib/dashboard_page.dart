@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 245 ANDROID
+// dashboard_page.dart - BUILD 248 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -374,6 +374,7 @@ class _DState extends State<DashboardPage> {
   String query = '';
   final FocusNode _searchButtonFocus = FocusNode();
   final FocusNode _homeFocus = FocusNode();
+  final FocusNode _firstLiveFocus = FocusNode(debugLabel: 'First LIVE channel');
   DateTime _lastBack = DateTime.fromMillisecondsSinceEpoch(0);
   final categoryCtrl = ScrollController();
   final Set<String> favorites = {};
@@ -512,7 +513,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); _firstLiveFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -645,6 +646,37 @@ class _DState extends State<DashboardPage> {
   }).toList();
   }
   void resetScroll() { if (scrollCtrl.hasClients) scrollCtrl.jumpTo(0); }
+  void _focusFirstLive() {
+    if (!mounted || _leaving || tab != 'live' || loading || filtered.isEmpty) return;
+    resetScroll();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leaving || _fullscreen || tab != 'live' || loading || filtered.isEmpty) return;
+      if (_firstLiveFocus.context != null) _firstLiveFocus.requestFocus();
+    });
+    // Ensure a frame even when the list was already at offset zero.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  String _liveFavoriteLabel(bool saved) => switch (Localizations.localeOf(context).languageCode) {
+    'pt' => saved ? 'Remover dos favoritos' : 'Adicionar aos favoritos',
+    'es' => saved ? 'Quitar de favoritos' : 'Añadir a favoritos',
+    'fr' => saved ? 'Retirer des favoris' : 'Ajouter aux favoris',
+    'de' => saved ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
+    'it' => saved ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti',
+    'nl' => saved ? 'Verwijderen uit favorieten' : 'Toevoegen aan favorieten',
+    _ => saved ? 'Remove from favorites' : 'Add to favorites',
+  };
+
+  Widget _liveFavoriteButton() {
+    final item = _catchupChannel;
+    if (item == null) return const SizedBox.shrink();
+    final saved = favorites.contains(itemKey(item));
+    return TextButton.icon(style: tvButtonStyle,
+      onPressed: _contentAuthorized && !_switching && !_openingContent ? () => toggleFavorite(item) : null,
+      icon: Icon(saved ? Icons.star : Icons.star_border),
+      label: Text(_liveFavoriteLabel(saved)));
+  }
+
   void selectCategory(String id) { setState(() { selCat = id; page = 0; _filteredCache = null; }); resetScroll(); }
   String _urlLive(dynamic it, {String? extension}){ final id=it['stream_id']??it['id']; return '$dnsVideo/live/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.${extension ?? StreamSettings.instance.extension}'; }
   String _urlVod(dynamic it){ final id=it['stream_id']??it['id']; final ext = (it['container_extension'] ?? 'mp4').toString(); return '$dnsVideo/movie/${Uri.encodeComponent(widget.username)}/${Uri.encodeComponent(widget.password)}/$id.$ext'; }
@@ -822,6 +854,7 @@ class _DState extends State<DashboardPage> {
                 final image = (item['stream_icon'] ?? '').toString();
                 return Row(children: [
                   Expanded(child: TextButton(
+                    focusNode: i == 0 ? _firstLiveFocus : null,
                     style: tvButtonStyle.copyWith(alignment: Alignment.centerLeft,
                       backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selected ? const Color(0xFF665522) : Colors.transparent)),
                     onPressed: _switching ? null : () => _selectLive(item),
@@ -831,7 +864,6 @@ class _DState extends State<DashboardPage> {
                       Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
                     ]),
                   )),
-                  IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border, size: 18)),
                 ]);
               },
             ) : GridView.builder(
@@ -865,8 +897,9 @@ class _DState extends State<DashboardPage> {
               ListenableBuilder(listenable: _live, builder: (context, _) => Text(_live.channelName,
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: gold))),
               Flexible(child: SingleChildScrollView(child: _epgPanel(context))),
+              _liveFavoriteButton(),
               if (_catchup.supportsCatchup(_catchupChannel)) TextButton.icon(style: tvButtonStyle, onPressed: _openingContent ? null : _openCatchup, icon: const Icon(Icons.history), label: const Text('CATCH UP')),
-              TextButton.icon(style: tvButtonStyle, onPressed: _expandLive, icon: const Icon(Icons.fullscreen), label: Text(l.fullscreen)),
+
             ]),
           )),
         ])),
@@ -885,25 +918,13 @@ class _DState extends State<DashboardPage> {
        )),
        ]))))))));
   }
-  Future<void> _toggleCategoryLock(String id) async {
-    if (_pinPending || !_contentAuthorized) return;
-    _pinPending = true;
-    final section = tab;
-    try {
-      final parental = ParentalControl.instance;
-      final pin = await showPinDialog(context);
-      if (pin == null || !_contentAuthorized || tab != section) return;
-      final blocked = parental.blockedCategories.contains(parental.categoryKey(section, id));
-      await parental.setCategoryBlocked(section: section, categoryId: id, blocked: !blocked, pin: pin);
-      if (mounted) setState(() {});
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).error)));
-    } finally { _pinPending = false; }
-  }
-
   Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    child: Row(children: [Expanded(child: TextButton(
+    child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
+      if (tab != 'live' || event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) _focusFirstLive();
+      return KeyEventResult.handled;
+    }, child: TextButton(
       style: tvButtonStyle.copyWith(
         alignment: Alignment.centerLeft,
         backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selCat == id ? const Color(0xFF665522) : Colors.transparent),
@@ -915,11 +936,6 @@ class _DState extends State<DashboardPage> {
         if (selCat == id) const Icon(Icons.check, size: 16),
       ]),
     )),
-    if (!['all', 'favorites', 'recent'].contains(id))
-      IconButton(style: tvButtonStyle, onPressed: () => _toggleCategoryLock(id),
-        icon: Icon(ParentalControl.instance.blockedCategories.contains(
-          ParentalControl.instance.categoryKey(tab, id)) ? Icons.lock : Icons.lock_open, size: 18)),
-    ]),
   );
 }
 
