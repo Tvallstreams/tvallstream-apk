@@ -1,4 +1,4 @@
-// live_playback_controller.dart - BUILD 248 ANDROID
+// live_playback_controller.dart - BUILD 250 ANDROID
 // TVAllstream - Integrated LIVE TV playback controller.
 
 import 'dart:async';
@@ -26,6 +26,8 @@ class LivePlaybackController extends ChangeNotifier {
   Player? _player;
   VideoController? _controller;
   LiveChannel? _channel;
+  String? _originalAnalyzeDuration;
+  bool _fastAnalysisApplied = false;
 
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
@@ -162,6 +164,35 @@ class LivePlaybackController extends ChangeNotifier {
     await playChannel(selected);
   }
 
+  // BUILD 250: change only the MPEG-TS analysis duration.
+  // Restore the original native value for HLS and other formats.
+  Future<void> _configureLiveAnalysis(
+    Player player,
+    String format,
+    int generation,
+  ) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    const property = 'demuxer-lavf-analyzeduration';
+    if (format != 'MPEG-TS' && !_fastAnalysisApplied) return;
+
+    try {
+      _originalAnalyzeDuration ??= await platform.getProperty(property);
+      final original = _originalAnalyzeDuration!;
+      if (original.isEmpty) return;
+      final target = format == 'MPEG-TS' ? '1' : original;
+      await platform.setProperty(property, target);
+      _fastAnalysisApplied = format == 'MPEG-TS';
+      final actual = await platform.getProperty(property);
+      debugPrint('[TVAllstream][LIVE][$generation] $format analysis_original=$original analysis_current=$actual');
+    } catch (_) {
+      debugPrint('[TVAllstream][LIVE][$generation] $format analysis_config_failed');
+      // Do not continue with an unknown native configuration.
+      // The existing opening failure handler releases the player.
+      if (_fastAnalysisApplied) rethrow;
+    }
+  }
+
   Future<void> _start(
     int generation,
     LiveChannel channel, {
@@ -219,6 +250,11 @@ class LivePlaybackController extends ChangeNotifier {
 
         _player = player;
         _controller ??= VideoController(player);
+
+        final configClock = Stopwatch()..start();
+        await _configureLiveAnalysis(player, format, generation);
+        debugPrint('[TVAllstream][LIVE][$generation] $format config_ms=${configClock.elapsedMilliseconds}');
+        if (!_current(generation)) return;
 
         bool active() =>
             _current(generation) &&
@@ -545,6 +581,8 @@ class LivePlaybackController extends ChangeNotifier {
 
     _player = null;
     _controller = null;
+    _originalAnalyzeDuration = null;
+    _fastAnalysisApplied = false;
 
     _notify();
 
