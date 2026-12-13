@@ -1,0 +1,17 @@
+
+name: Build TVAllstream Android 253 FINAL AAB
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select FINAL branch
+        run: |
+          echo "Select build-253-final to compile the AAB."
+          exit 1
