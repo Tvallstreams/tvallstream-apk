@@ -2,7 +2,7 @@
 name: tvallstream
 description: TvAllStream - IPTV Player
 publish_to: 'none'
-version: 1.0.0+252
+version: 1.0.253+253
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
