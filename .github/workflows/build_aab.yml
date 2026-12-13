@@ -96,14 +96,14 @@ jobs:
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-feature android:name="android.software.leanback" android:required="false" />
               <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-              <application android:label="TvAllStream"
+              <application android:label="TVAllstream Player"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher"
                   android:banner="@drawable/tv_banner"
                   android:allowBackup="false"
                   android:fullBackupContent="false"
                   android:usesCleartextTraffic="true">
-                  <activity android:name=".MainActivity"
+                  <activity android:name="com.example.tvallstream.MainActivity"
                       android:exported="true"
                       android:launchMode="singleTop"
                       android:screenOrientation="sensorLandscape"
@@ -160,7 +160,7 @@ jobs:
       - name: Analyze active Dart files
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/session_guard.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/subscription_service.dart lib/subscription_overlay.dart lib/content_cache.dart lib/live_preview.dart lib/live_playback_controller.dart lib/epg_service.dart lib/catchup_service.dart lib/catchup_page.dart lib/stream_settings.dart lib/parental_control.dart lib/pin_dialog.dart lib/settings_page.dart
 
-      - name: Configure release signing and build AAB
+      - name: Configure Google Play package and signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -183,6 +183,7 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           kotlin = Path('android/app/build.gradle.kts')
           groovy = Path('android/app/build.gradle')
@@ -191,9 +192,19 @@ jobs:
               path = kotlin
               text = path.read_text()
 
+              text, count = re.subn(
+                  r'applicationId\s*=\s*"com\.example\.tvallstream"',
+                  'applicationId = "com.tvallstream.player"',
+                  text
+              )
+
+              if count != 1:
+                  raise SystemExit('ERROR: Kotlin applicationId not found')
+
               old = 'signingConfig = signingConfigs.getByName("debug")'
+
               if old not in text:
-                  raise SystemExit('ERROR: Expected Kotlin signing configuration not found')
+                  raise SystemExit('ERROR: Kotlin signing configuration not found')
 
               text = text.replace(
                   'android {',
@@ -218,9 +229,19 @@ jobs:
               path = groovy
               text = path.read_text()
 
+              text, count = re.subn(
+                  r"""applicationId\s+['"]com\.example\.tvallstream['"]""",
+                  'applicationId "com.tvallstream.player"',
+                  text
+              )
+
+              if count != 1:
+                  raise SystemExit('ERROR: Groovy applicationId not found')
+
               old = 'signingConfig signingConfigs.debug'
+
               if old not in text:
-                  raise SystemExit('ERROR: Expected Groovy signing configuration not found')
+                  raise SystemExit('ERROR: Groovy signing configuration not found')
 
               text = text.replace(
                   'android {',
@@ -245,6 +266,9 @@ jobs:
               raise SystemExit('ERROR: Android Gradle configuration not found')
 
           path.write_text(text)
+
+          print('OK: Google Play applicationId = com.tvallstream.player')
+          print('OK: Original namespace preserved')
           print('OK: Release signing configured')
           PY
 
@@ -258,14 +282,14 @@ jobs:
           mkdir -p dist
 
           cp build/app/outputs/bundle/release/app-release.aab \
-            dist/TVAllstream-BUILD-253-ANDROID-FINAL.aab
+            dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab
 
       - name: Verify AAB signature
         shell: bash
         run: |
           set -euo pipefail
 
-          aab="dist/TVAllstream-BUILD-253-ANDROID-FINAL.aab"
+          aab="dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab"
 
           jarsigner -verify "$aab"
 
@@ -289,13 +313,12 @@ jobs:
           python3 - <<'PY'
           from zipfile import ZipFile
 
-          path = 'dist/TVAllstream-BUILD-253-ANDROID-FINAL.aab'
+          path = 'dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab'
 
           with ZipFile(path) as z:
-              names = z.namelist()
               architectures = {
                   name.split('/')[2]
-                  for name in names
+                  for name in z.namelist()
                   if name.startswith('base/lib/') and name.endswith('.so')
               }
 
@@ -309,10 +332,10 @@ jobs:
               print('OK: ARM 32-bit and ARM 64-bit')
           PY
 
-      - name: Upload signed AAB FINAL
+      - name: Upload signed Google Play AAB
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-253-ANDROID-FINAL-AAB
-          path: dist/TVAllstream-BUILD-253-ANDROID-FINAL.aab
+          name: TVAllstream-BUILD-253-GOOGLEPLAY-FINAL-AAB
+          path: dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab
           if-no-files-found: error
           retention-days: 30
