@@ -1,1 +1,115 @@
 
+name: Export Google Play Signing Key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Verify PEPK files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "aaccc0774b240aa5304bdad2a49865e92f229ca73209ecb6eaafe75dc858e24e  pepk.jar" | sha256sum -c -
+
+          echo "4b8d9d535a35db1e83610bee4cd73f24868dfc5dae0cf707438a091efed3d107  encryption_public_key.pem" | sha256sum -c -
+
+          echo "OK: PEPK file integrity verified"
+
+      - name: Export encrypted signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "ERROR: Missing required signing secret"
+              exit 1
+            fi
+          done
+
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+
+          ks="$tmp/signing.jks"
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+
+          echo "50d310772ede4fa913c80e530ac658e72c20cf816fafd31da2e626c3e33ecb03  $ks" | sha256sum -c -
+
+          keytool -exportcert \
+            -keystore "$ks" \
+            -storetype JKS \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -file "$tmp/certificate.der"
+
+          actual=$(sha256sum "$tmp/certificate.der" | cut -d ' ' -f 1)
+
+          expected="f38f3f9ef618f58a7a224ac7524ab44f6c1017510ee42a06192a9df8c8427a13"
+
+          if [ "$actual" != "$expected" ]; then
+            echo "ERROR: Original certificate mismatch"
+            exit 1
+          fi
+
+          echo "OK: Original certificate verified"
+
+          mkdir -p "$RUNNER_TEMP/googleplay-export"
+
+          java -jar pepk.jar \
+            --keystore="$ks" \
+            --alias="$ANDROID_KEY_ALIAS" \
+            --keystore-pass="$ANDROID_KEYSTORE_PASSWORD" \
+            --key-pass="$ANDROID_KEY_PASSWORD" \
+            --output="$RUNNER_TEMP/googleplay-export/TVAllstream-GooglePlay-Key.zip" \
+            --include-cert \
+            --rsa-aes-encryption \
+            --encryption-key-path=encryption_public_key.pem
+
+          test -s "$RUNNER_TEMP/googleplay-export/TVAllstream-GooglePlay-Key.zip"
+
+          unzip -tq "$RUNNER_TEMP/googleplay-export/TVAllstream-GooglePlay-Key.zip"
+
+          echo "OK: Encrypted Google Play ZIP generated"
+
+      - name: Upload encrypted ZIP only
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVAllstream-GooglePlay-Encrypted-Key
+          path: ${{ runner.temp }}/googleplay-export/TVAllstream-GooglePlay-Key.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Cleanup export
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/googleplay-export"
+
