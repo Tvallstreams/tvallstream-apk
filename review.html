@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+
+<title>TVAllstream Player - Review Access</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #0b0b0b;
+    color: #ffffff;
+    font-family: Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.container {
+    width: 100%;
+    max-width: 460px;
+    background: #151515;
+    border: 1px solid #d4af37;
+    border-radius: 18px;
+    padding: 30px;
+}
+
+h1 {
+    color: #ffd700;
+    text-align: center;
+    font-size: 26px;
+}
+
+h2 {
+    text-align: center;
+    font-size: 18px;
+}
+
+p {
+    color: #cccccc;
+    line-height: 1.6;
+}
+
+label {
+    display: block;
+    color: #d4af37;
+    margin-top: 20px;
+    margin-bottom: 8px;
+}
+
+input {
+    width: 100%;
+    padding: 14px;
+    background: #222222;
+    color: white;
+    border: 1px solid #555555;
+    border-radius: 8px;
+    font-size: 16px;
+}
+
+input:focus {
+    outline: none;
+    border-color: #ffd700;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    margin-top: 25px;
+    background: #ffd700;
+    color: #000000;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+#result {
+    margin-top: 20px;
+    text-align: center;
+    line-height: 1.5;
+}
+
+.footer {
+    margin-top: 30px;
+    text-align: center;
+    font-size: 12px;
+    color: #999999;
+}
+</style>
+</head>
+
+<body>
+
+<main class="container">
+
+<h1>TVAllstream Player</h1>
+
+<h2>Google Play Review Access</h2>
+
+<p>
+Open TVAllstream Player on your Android device.
+Copy the Device MAC displayed on the activation screen
+and enter it below with the access code provided
+in the Google Play review instructions.
+</p>
+
+<form id="activationForm">
+
+<label for="mac">Device MAC</label>
+
+<input
+    id="mac"
+    type="text"
+    placeholder="AA:BB:CC:DD:EE:FF"
+    maxlength="17"
+    autocomplete="off"
+    autocapitalize="off"
+    spellcheck="false"
+    required
+>
+
+<label for="accessCode">Access Code</label>
+
+<input
+    id="accessCode"
+    type="password"
+    autocomplete="off"
+    required
+>
+
+<button id="activateButton" type="submit">
+    Activate Device
+</button>
+
+</form>
+
+<div id="result" role="status" aria-live="polite"></div>
+
+<div class="footer">
+    TVAllstream Player<br>
+    Authorized Review Access
+</div>
+
+</main>
+
+<script>
+
+const SUPABASE_ANON_KEY =
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImloenpndGthdm1rcnZnc3hzaGh5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzNDU1MTcsImV4cCI6MjExMDkyMTUxN30.tKD3XAeFl4p1algn5x2X4krMHrf18IRkTnOjdZexZg8";
+
+const REVIEW_URL =
+    "https://ihzzgtkavmkrvgsxshhy.supabase.co/functions/v1/google-play-review";
+
+const form = document.getElementById("activationForm");
+const result = document.getElementById("result");
+const button = document.getElementById("activateButton");
+
+form.addEventListener("submit", async function(event) {
+
+    event.preventDefault();
+
+    const mac = document.getElementById("mac")
+        .value.trim().toLowerCase();
+
+    const accessCode = document.getElementById("accessCode")
+        .value;
+
+    if (!/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)) {
+
+        result.style.color = "#ff6666";
+        result.textContent = "Invalid device MAC.";
+        return;
+
+    }
+
+    button.disabled = true;
+
+    result.style.color = "#ffd700";
+    result.textContent = "Activating device...";
+
+    try {
+
+        const response = await fetch(REVIEW_URL, {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+                "apikey": SUPABASE_ANON_KEY
+            },
+
+            body: JSON.stringify({
+                mac: mac,
+                access_code: accessCode
+            })
+
+        });
+
+        const data = await response.json();
+
+        if (response.ok && data.success === true) {
+
+            result.style.color = "#4ade80";
+
+            result.textContent =
+                "Device activated. Return to TVAllstream Player and press ENTER.";
+
+            document.getElementById("accessCode").value = "";
+
+        } else if (response.status === 429) {
+
+            result.style.color = "#ff6666";
+
+            result.textContent =
+                "Too many attempts. Please try again later.";
+
+        } else {
+
+            result.style.color = "#ff6666";
+
+            result.textContent =
+                data.message || "Activation unavailable.";
+
+        }
+
+    } catch (error) {
+
+        result.style.color = "#ff6666";
+
+        result.textContent =
+            "Connection error. Please try again.";
+
+    } finally {
+
+        button.disabled = false;
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>
