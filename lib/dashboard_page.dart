@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 254 ANDROID
+// dashboard_page.dart - BUILD 254 ANDROID TEST 03
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
 import 'movie_details_page.dart';
+import 'series_details_page.dart';
 import 'live_preview.dart';
 import 'epg_service.dart';
 import 'catchup_service.dart';
@@ -715,8 +716,30 @@ class _DState extends State<DashboardPage> {
     _openingContent = true;
     try {
     if(tab=='series'){
-      await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password,
-        authorizeEpisode: (episodeContext) => _allowSeriesEpisode(episodeContext, it))));
+      final series = Map<String, dynamic>.from(it as Map);
+      final favoriteKey = itemKey(it);
+
+      bool seriesAuthorized() =>
+          _contentAuthorized && tab == 'series' && _openingContent;
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SeriesDetailsPage(
+            series: series,
+            dns: dnsVideo,
+            username: widget.username,
+            password: widget.password,
+            isAuthorized: seriesAuthorized,
+            isFavorite: () => favorites.contains(favoriteKey),
+            onToggleFavorite: () async {
+              if (!seriesAuthorized()) return;
+              await toggleFavorite(it);
+            },
+            authorizeEpisode: (episodeContext) =>
+                _allowSeriesEpisode(episodeContext, it),
+          ),
+        ),
+      );
     } else if(tab=='vod'){
       final movie = Map<String, dynamic>.from(it as Map);
       final favoriteKey = itemKey(it);
