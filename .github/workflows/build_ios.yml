@@ -1,4 +1,4 @@
-name: Build TVAllstream iOS 255 TEST 02 - New App ID
+name: Build TVAllstream iOS 256 TEST 01 - Landscape and Identity
 on:
   workflow_dispatch:
   push:
@@ -130,6 +130,58 @@ jobs:
           p.write_text(content)
           print('Bundle ID OK: com.tvallstream.ios')
           PY
+      - name: Configure iOS landscape, app icon and Keychain
+        run: |
+          python3 - <<'PYCODE'
+          import json
+          import plistlib
+          import subprocess
+          from pathlib import Path
+          runner = Path('ios/Runner')
+          plist_path = runner / 'Info.plist'
+          info = plistlib.loads(plist_path.read_bytes())
+          landscape = ['UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+          info['UISupportedInterfaceOrientations'] = landscape
+          info['UISupportedInterfaceOrientations~ipad'] = landscape
+          info['UIRequiresFullScreen'] = True
+          info['CFBundleDisplayName'] = 'TVAllstream'
+          plist_path.write_bytes(plistlib.dumps(info))
+          # Use the existing app's own access group, not an external group.
+          entitlements = {'keychain-access-groups': ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']}
+          (runner / 'Release.entitlements').write_bytes(plistlib.dumps(entitlements))
+          icon_dir = runner / 'Assets.xcassets/AppIcon.appiconset'
+          contents_path = icon_dir / 'Contents.json'
+          contents = json.loads(contents_path.read_text())
+          source = Path('assets/images/ios_app_icon.png').resolve()
+          assert source.is_file(), 'Original TVAllstream iOS icon missing'
+          generated = 0
+          # Let iOS derive optional dark/tinted icon variants from our base.
+          # Do not leave a Flutter placeholder in any theme.
+          contents['images'] = [item for item in contents['images']
+                                if not item.get('appearance') and not item.get('appearances')]
+          for item in contents['images']:
+              # Respect the generated Flutter/Xcode icon asset dimensions.
+              width, height = map(float, item['size'].split('x'))
+              scale = float(item.get('scale', '1x').removesuffix('x'))
+              w, h = round(width * scale), round(height * scale)
+              filename = item.get('filename') or f'TVAllstream-{w}x{h}.png'
+              assert Path(filename).name == filename
+              item['filename'] = filename
+              subprocess.run(['sips', '-s', 'format', 'png', '-z', str(h), str(w),
+                              str(source), '--out', str(icon_dir / filename)], check=True)
+              generated += 1
+          assert generated and any(item.get('size') == '1024x1024' and item.get('filename')
+                                   for item in contents['images']), 'App Store icon missing'
+          contents_path.write_text(json.dumps(contents, indent=2) + '\n')
+          # Add ONLY the iOS native library to the ephemeral macOS build.
+          # Leave the repository pubspec and all Android/Windows builds unchanged.
+          pubspec = Path('pubspec.yaml')
+          text = pubspec.read_text()
+          anchor = '  media_kit_libs_android_video: ^1.3.7\n'
+          assert text.count(anchor) == 1 and 'media_kit_libs_ios_video:' not in text
+          pubspec.write_text(text.replace(anchor, anchor + '  media_kit_libs_ios_video: 1.1.4\n'))
+          print('Landscape, app icon, private Keychain group and iOS media library configured')
+          PYCODE
       - name: Install dependencies
         run: flutter pub get
       - name: Generate translations
@@ -147,6 +199,8 @@ jobs:
           lib/secure_session_storage.dart
           lib/session_guard.dart
           lib/device_identity.dart
+          lib/ios_device_identity.dart
+          test/ios_device_identity_test.dart
           lib/home_page.dart
           lib/account_page.dart
           lib/language_controller.dart
@@ -163,6 +217,8 @@ jobs:
           lib/parental_control.dart
           lib/pin_dialog.dart
           lib/settings_page.dart
+      - name: Test iOS identity persistence and failure handling
+        run: flutter test --no-pub test/ios_device_identity_test.dart
       - name: Configure manual signing for Runner
         run: |
           ruby -r xcodeproj - <<'RUBY'
@@ -172,6 +228,7 @@ jobs:
           release = runner.build_configurations.find { |config| config.name == 'Release' }
           abort 'Release configuration not found' unless release
           release.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.tvallstream.ios'
+          release.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Release.entitlements'
           release.build_settings['DEVELOPMENT_TEAM'] = '3VKYYPYYLD'
           release.build_settings['CODE_SIGN_STYLE'] = 'Manual'
           release.build_settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
@@ -223,6 +280,7 @@ jobs:
           security cms -D -i "$profile" > "$signing_dir/profile.plist"
           python3 - "$signing_dir" <<'PY'
           import datetime
+          import fnmatch
           import hashlib
           import plistlib
           import sys
@@ -232,6 +290,8 @@ jobs:
           assert p['Name'] == 'TVAllstream-iOS-AppStore-2026', 'Wrong profile name'
           assert p['TeamIdentifier'] == ['3VKYYPYYLD'], 'Wrong team'
           assert p['Entitlements']['application-identifier'] == '3VKYYPYYLD.com.tvallstream.ios', 'Wrong app ID'
+          assert any(fnmatch.fnmatchcase('3VKYYPYYLD.com.tvallstream.ios', group)
+                     for group in p['Entitlements'].get('keychain-access-groups', [])), 'Profile does not permit the app-specific Keychain group'
           assert p['Entitlements'].get('get-task-allow') is False, 'Not a distribution profile'
           assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices'), 'Not an App Store profile'
           assert p['ExpirationDate'].replace(tzinfo=datetime.timezone.utc) > datetime.datetime.now(datetime.timezone.utc), 'Profile expired'
@@ -267,12 +327,12 @@ jobs:
           mkdir -p "$profile_dir"
           cp "$profile" "$profile_dir/$(cat "$signing_dir/uuid").mobileprovision"
           rm -f "$cert" "$profile"
-      - name: Build signed iOS TEST 02
+      - name: Build signed iOS 256 TEST 01
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
-          flutter build ipa --release --build-name=1.0.255 --build-number=255 --no-tree-shake-icons --export-options-plist="$RUNNER_TEMP/tvallstream-signing/ExportOptions.plist" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build ipa --release --build-name=1.0.256 --build-number=256 --no-tree-shake-icons --export-options-plist="$RUNNER_TEMP/tvallstream-signing/ExportOptions.plist" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - name: Verify signed IPA
         run: |
           set -euo pipefail
@@ -287,8 +347,30 @@ jobs:
           test "${#apps[@]}" -eq 1
           app="${apps[0]}"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "com.tvallstream.ios"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "255"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "256"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "1.0.256"
+          python3 - "$app/Info.plist" <<'PYCODE'
+          import plistlib
+          import sys
+          from pathlib import Path
+          p = plistlib.loads(Path(sys.argv[1]).read_bytes())
+          landscape = {'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight'}
+          assert set(p['UISupportedInterfaceOrientations']) == landscape
+          assert set(p['UISupportedInterfaceOrientations~ipad']) == landscape
+          assert p.get('CFBundleDisplayName') == 'TVAllstream'
+          assert p.get('UIRequiresFullScreen') is True
+          print('Signed IPA: landscape-only configuration verified')
+          PYCODE
           codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$verify_dir/entitlements.plist"
+          python3 - "$verify_dir/entitlements.plist" <<'PYCODE'
+          import plistlib
+          import sys
+          from pathlib import Path
+          p = plistlib.loads(Path(sys.argv[1]).read_bytes())
+          assert '3VKYYPYYLD.com.tvallstream.ios' in p.get('keychain-access-groups', []), 'Expected app Keychain group not signed'
+          print('Signed IPA: Keychain entitlement verified')
+          PYCODE
           codesign -d --verbose=4 "$app" 2>&1 | grep -Fx 'TeamIdentifier=3VKYYPYYLD'
           security cms -D -i "$app/embedded.mobileprovision" > "$verify_dir/embedded.plist"
           python3 - "$verify_dir/embedded.plist" "$RUNNER_TEMP/tvallstream-signing/uuid" <<'PY'
@@ -300,9 +382,9 @@ jobs:
           print('Embedded profile verified')
           PY
           mkdir -p "$RUNNER_TEMP/tvallstream-deliverable"
-          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa"
+          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-256-iOS-TEST01.ipa"
           du -h "$ipa"
-          echo "TVAllstream iOS BUILD 255 TEST 02 new app ID signed IPA verified"
+          echo "TVAllstream iOS BUILD 256 TEST 01 signed IPA verified"
           rm -rf "$verify_dir"
       - name: Clean signing assets
         if: always()
@@ -316,8 +398,8 @@ jobs:
       - name: Upload signed IPA
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: TVAllstream-BUILD-255-iOS-TEST02-NEW-ID
-          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa
+          name: TVAllstream-BUILD-256-iOS-TEST01
+          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-256-iOS-TEST01.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1

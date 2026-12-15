@@ -60,7 +60,7 @@ class _WState extends State<WelcomePage> {
         await prefs.remove(key);
       }
 
-      // Identificacao persistente do Android.
+      // Persistent identity for Android and iOS.
       final hardwareMac = await DeviceIdentity.getFixedMac();
 
       if (!mounted) return;
@@ -244,7 +244,26 @@ class _WState extends State<WelcomePage> {
         }
         if (!mounted) return;
         if (!Platform.isAndroid && !confirmRecovery) {
-          setState(() { loading = false; msg = 'installationUnknown'; });
+          // iOS does not silently create activation requests. Preserve the
+          // pending screen on periodic checks after the user pressed Enter.
+          if (Platform.isIOS) {
+            final pending = await supabase.rpc(
+              'verificar_pedido_ativacao',
+              params: {'p_mac': fixedMac},
+            ).timeout(const Duration(seconds: 20));
+            if (!mounted) return;
+            if (supabase.auth.currentUser?.id != requestUid) {
+              setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+              _scheduleRetry();
+              return;
+            }
+            setState(() {
+              loading = false;
+              msg = pending == true ? 'activationPending' : 'installationUnknown';
+            });
+          } else {
+            setState(() { loading = false; msg = 'installationUnknown'; });
+          }
           _scheduleRetry();
           return;
         }
@@ -309,7 +328,7 @@ class _WState extends State<WelcomePage> {
 
       // Consume the saved channel only on the first authorized app entry.
       String? startupChannelId;
-      if (Platform.isAndroid && !_startupConsumed) {
+      if ((Platform.isAndroid || Platform.isIOS) && !_startupConsumed) {
         _startupConsumed = true;
         try {
           final prefs = await SharedPreferences.getInstance();
@@ -334,7 +353,7 @@ class _WState extends State<WelcomePage> {
 
       navigator.pushReplacement<void, void>(
         MaterialPageRoute<void>(
-          builder: (_) => Platform.isAndroid
+          builder: (_) => (Platform.isAndroid || Platform.isIOS)
               ? HomePage(
                   mac: mac,
                   fixedMac: hardwareMac,
@@ -441,7 +460,7 @@ class _WState extends State<WelcomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final isAndroid = Platform.isAndroid;
+    final showDeviceMac = Platform.isAndroid || Platform.isIOS;
     final t = AppLocalizations.of(context);
     final expiredMessage = switch (Localizations.localeOf(context).languageCode) {
       'pt' => 'A sua subscrição expirou. Contacte o administrador para renovar.',
@@ -525,7 +544,7 @@ class _WState extends State<WelcomePage> {
                                   ),
                                   child: Column(
                                     children: [
-                                      if (isAndroid) ...[
+                                      if (showDeviceMac) ...[
                                         Text(t.deviceMac,
                                           style: const TextStyle(color: Colors.grey, fontSize: 12)),
                                         SizedBox(height: gap),
@@ -537,6 +556,15 @@ class _WState extends State<WelcomePage> {
                                           style: TextStyle(color: gold, fontSize: compact ? 20 : 24,
                                             fontWeight: FontWeight.bold),
                                         ),
+                                        if (Platform.isIOS && fixedMac.isNotEmpty)
+                                          IconButton(
+                                            tooltip: t.deviceMac,
+                                            color: gold,
+                                            icon: const Icon(Icons.copy),
+                                            onPressed: () async {
+                                              await Clipboard.setData(ClipboardData(text: fixedMac.toUpperCase()));
+                                            },
+                                          ),
                                         SizedBox(height: gap),
                                         if (!['subscriptionExpired', 'sessionRecovery', 'installationUnknown', 'identityMismatch', 'connectionError'].contains(msg)) Text(t.sendMac, textAlign: TextAlign.center,
                                           style: const TextStyle(color: Colors.white70, fontSize: 13)),

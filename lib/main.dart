@@ -28,7 +28,7 @@ Future<void> main() async {
       String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
   try {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
@@ -110,7 +110,7 @@ class TvAllStreamApp extends StatelessWidget {
           scaffoldBackgroundColor:
               const Color(0xFF0A0A0A),
         ),
-        builder: (context, child) => Platform.isAndroid
+        builder: (context, child) => (Platform.isAndroid || Platform.isIOS)
             ? _SubscriptionNotices(
                 child: child ?? const SizedBox.shrink(),
               )
