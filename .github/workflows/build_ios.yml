@@ -1,9 +1,9 @@
-name: Build TVAllstream iOS 255 TEST 02
+name: Build TVAllstream iOS 255 TEST 02 - New App ID
 on:
   workflow_dispatch:
   push:
     branches:
-      - build-255-ios
+      - build-255-ios-new
     paths:
       - '.github/workflows/build_ios.yml'
 
@@ -12,9 +12,9 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-255-ios'
+    if: github.ref == 'refs/heads/build-255-ios-new'
     runs-on: macos-15-intel
-    environment: ios-signing
+    environment: ios-signing-new
     timeout-minutes: 45
     steps:
       - name: Preflight Apple signing secrets
@@ -119,16 +119,16 @@ jobs:
           if [ ! -d ios ]; then
             flutter create --platforms=ios --project-name tvallstream --org com.tvall --no-pub .
           fi
-      - name: Configure original Apple Bundle ID
+      - name: Configure new Apple Bundle ID
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path('ios/Runner.xcodeproj/project.pbxproj')
           content = p.read_text()
-          content = content.replace('com.tvall.tvallstream', 'com.tvall.stream')
-          assert 'PRODUCT_BUNDLE_IDENTIFIER = com.tvall.stream;' in content
+          content = content.replace('com.tvall.tvallstream', 'com.tvallstream.ios')
+          assert 'PRODUCT_BUNDLE_IDENTIFIER = com.tvallstream.ios;' in content
           p.write_text(content)
-          print('Bundle ID OK: com.tvall.stream')
+          print('Bundle ID OK: com.tvallstream.ios')
           PY
       - name: Install dependencies
         run: flutter pub get
@@ -171,12 +171,12 @@ jobs:
           abort 'Runner target not found' unless runner
           release = runner.build_configurations.find { |config| config.name == 'Release' }
           abort 'Release configuration not found' unless release
-          release.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.tvall.stream'
+          release.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.tvallstream.ios'
           release.build_settings['DEVELOPMENT_TEAM'] = '3VKYYPYYLD'
           release.build_settings['CODE_SIGN_STYLE'] = 'Manual'
           release.build_settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
           release.build_settings['CODE_SIGN_IDENTITY[sdk=iphoneos*]'] = 'Apple Distribution'
-          release.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = 'TVAllstream-AppStore-2026'
+          release.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = 'TVAllstream-iOS-AppStore-2026'
           attrs = project.root_object.attributes['TargetAttributes'] ||= {}
           runner_attrs = attrs[runner.uuid] ||= {}
           runner_attrs['ProvisioningStyle'] = 'Manual'
@@ -229,9 +229,9 @@ jobs:
           from pathlib import Path
           d = Path(sys.argv[1])
           p = plistlib.loads((d / 'profile.plist').read_bytes())
-          assert p['Name'] == 'TVAllstream-AppStore-2026', 'Wrong profile name'
+          assert p['Name'] == 'TVAllstream-iOS-AppStore-2026', 'Wrong profile name'
           assert p['TeamIdentifier'] == ['3VKYYPYYLD'], 'Wrong team'
-          assert p['Entitlements']['application-identifier'] == '3VKYYPYYLD.com.tvall.stream', 'Wrong app ID'
+          assert p['Entitlements']['application-identifier'] == '3VKYYPYYLD.com.tvallstream.ios', 'Wrong app ID'
           assert p['Entitlements'].get('get-task-allow') is False, 'Not a distribution profile'
           assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices'), 'Not an App Store profile'
           assert p['ExpirationDate'].replace(tzinfo=datetime.timezone.utc) > datetime.datetime.now(datetime.timezone.utc), 'Profile expired'
@@ -246,7 +246,7 @@ jobs:
               'signingStyle': 'manual',
               'teamID': '3VKYYPYYLD',
               'signingCertificate': expected,
-              'provisioningProfiles': {'com.tvall.stream': p['Name']},
+              'provisioningProfiles': {'com.tvallstream.ios': p['Name']},
               'manageAppVersionAndBuildNumber': False,
           }
           (d / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
@@ -286,7 +286,7 @@ jobs:
           apps=("$verify_dir"/Payload/*.app)
           test "${#apps[@]}" -eq 1
           app="${apps[0]}"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "com.tvall.stream"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "com.tvallstream.ios"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "255"
           codesign --verify --deep --strict "$app"
           codesign -d --verbose=4 "$app" 2>&1 | grep -Fx 'TeamIdentifier=3VKYYPYYLD'
@@ -300,9 +300,9 @@ jobs:
           print('Embedded profile verified')
           PY
           mkdir -p "$RUNNER_TEMP/tvallstream-deliverable"
-          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02.ipa"
+          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa"
           du -h "$ipa"
-          echo "TVAllstream iOS BUILD 255 TEST 02 signed IPA verified"
+          echo "TVAllstream iOS BUILD 255 TEST 02 new app ID signed IPA verified"
           rm -rf "$verify_dir"
       - name: Clean signing assets
         if: always()
@@ -316,8 +316,8 @@ jobs:
       - name: Upload signed IPA
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: TVAllstream-BUILD-255-iOS-TEST02
-          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02.ipa
+          name: TVAllstream-BUILD-255-iOS-TEST02-NEW-ID
+          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
