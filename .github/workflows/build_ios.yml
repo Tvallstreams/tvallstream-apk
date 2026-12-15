@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     if: github.ref == 'refs/heads/build-255-ios'
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     steps:
