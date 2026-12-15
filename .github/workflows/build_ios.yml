@@ -22,6 +22,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select Xcode 26.3
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
