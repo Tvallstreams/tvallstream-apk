@@ -35,26 +35,18 @@ jobs:
       - name: Restore iOS project
         run: |
           if [ ! -d ios ]; then
-            flutter create --platforms=ios \
-              --project-name tvallstream \
-              --org com.tvall \
-              --no-pub .
+            flutter create --platforms=ios --project-name tvallstream --org com.tvall --no-pub .
           fi
 
       - name: Configure original Apple Bundle ID
         run: |
           python3 - <<'PY'
           from pathlib import Path
-
           p = Path('ios/Runner.xcodeproj/project.pbxproj')
           content = p.read_text()
-          content = content.replace(
-              'com.tvall.tvallstream',
-              'com.tvall.stream'
-          )
-          p.write_text(content)
-
+          content = content.replace('com.tvall.tvallstream', 'com.tvall.stream')
           assert 'PRODUCT_BUNDLE_IDENTIFIER = com.tvall.stream;' in content
+          p.write_text(content)
           print('Bundle ID OK: com.tvall.stream')
           PY
 
@@ -64,8 +56,8 @@ jobs:
       - name: Generate translations
         run: flutter gen-l10n
 
-       - name: Analyze active Dart files
-        run: >
+      - name: Analyze active Dart files
+        run: >-
           flutter analyze --no-fatal-infos --no-fatal-warnings
           lib/main.dart
           lib/player_page.dart
@@ -99,21 +91,12 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
-
-          flutter build ios \
-            --release \
-            --no-codesign \
-            --build-name=1.0.255 \
-            --build-number=255 \
-            --no-tree-shake-icons \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build ios --release --no-codesign --build-name=1.0.255 --build-number=255 --no-tree-shake-icons --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Verify iOS application
         run: |
           test -d build/ios/iphoneos/Runner.app
-
-          /usr/libexec/PlistBuddy \
-            -c "Print CFBundleIdentifier" \
-            build/ios/iphoneos/Runner.app/Info.plist
-
+          bundle_id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" build/ios/iphoneos/Runner.app/Info.plist)
+          test "$bundle_id" = "com.tvall.stream"
+          echo "Bundle ID verified: $bundle_id"
           echo "iOS BUILD 255 TEST 01 completed"
