@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 248 ANDROID
+// dashboard_page.dart - BUILD 254 ANDROID
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'player_page.dart';
+import 'movie_details_page.dart';
 import 'live_preview.dart';
 import 'epg_service.dart';
 import 'catchup_service.dart';
@@ -717,7 +718,44 @@ class _DState extends State<DashboardPage> {
       await Navigator.push(context, MaterialPageRoute(builder:(_)=> SeriesPage(seriesId: (it['series_id']??it['id']).toString(), title: it['name']??'Serie', dns: dnsVideo, username: widget.username, password: widget.password,
         authorizeEpisode: (episodeContext) => _allowSeriesEpisode(episodeContext, it))));
     } else if(tab=='vod'){
-      await Navigator.push(context, MaterialPageRoute(builder:(_)=> PlayerPage(title: it['name']??'Filme', url: _urlVod(it), type: 'vod')));
+      final movie = Map<String, dynamic>.from(it as Map);
+      final favoriteKey = itemKey(it);
+
+      bool movieAuthorized() =>
+          _contentAuthorized && tab == 'vod' && _openingContent;
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MovieDetailsPage(
+            movie: movie,
+            dns: dnsApi,
+            username: widget.username,
+            password: widget.password,
+            isAuthorized: movieAuthorized,
+            isFavorite: () => favorites.contains(favoriteKey),
+            onToggleFavorite: () async {
+              if (!movieAuthorized()) return;
+              await toggleFavorite(it);
+            },
+            onWatch: (detailsContext) async {
+              if (!movieAuthorized() ||
+                  !detailsContext.mounted ||
+                  ModalRoute.of(detailsContext)?.isCurrent != true) {
+                return;
+              }
+              await Navigator.of(detailsContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PlayerPage(
+                    title: (movie['name'] ?? 'Filme').toString(),
+                    url: _urlVod(movie),
+                    type: 'vod',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
     }
     } finally {
       _openingContent = false;
@@ -868,15 +906,25 @@ class _DState extends State<DashboardPage> {
               },
             ) : GridView.builder(
               controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: compact ? 150 : 190, mainAxisExtent: compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235), crossAxisSpacing: 8, mainAxisSpacing: 8),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: tab == 'vod'
+                    ? (compact ? 175 : 215)
+                    : (compact ? 150 : 190),
+                mainAxisExtent: tab == 'vod'
+                    ? (compact ? 220 : 285)
+                    : (compact ? (tab == 'live' ? 145 : 190) : (tab == 'live' ? 160 : 235)),
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8,
+              ),
               itemBuilder: (context, i) {
                 final item = visible[i];
                 final image = (item['stream_icon'] ?? item['cover'] ?? '').toString();
                 final name = (item['name'] ?? '').toString();
                 return Card(color: const Color(0xFF1E1E1E), child: Column(children: [
-                  Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
+                  if (tab != 'vod')
+                    Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
                   Expanded(child: SizedBox(width: double.infinity, child: TextButton(key: _zapFocusKey == itemKey(item) ? _zapTargetKey : null, focusNode: _zapFocusKey == itemKey(item) ? _zapTargetFocus : null, onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
-                    Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
+                    Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: tab == 'vod' ? 280 : 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
                     Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                   ])))),
                 ]));
