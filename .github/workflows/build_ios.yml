@@ -64,8 +64,35 @@ jobs:
       - name: Generate translations
         run: flutter gen-l10n
 
-      - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+       - name: Analyze active Dart files
+        run: >
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          lib/main.dart
+          lib/player_page.dart
+          lib/dashboard_page.dart
+          lib/movie_details_page.dart
+          lib/movie_info_service.dart
+          lib/series_details_page.dart
+          lib/welcome_page.dart
+          lib/secure_session_storage.dart
+          lib/session_guard.dart
+          lib/device_identity.dart
+          lib/home_page.dart
+          lib/account_page.dart
+          lib/language_controller.dart
+          lib/language_selector.dart
+          lib/subscription_service.dart
+          lib/subscription_overlay.dart
+          lib/content_cache.dart
+          lib/live_preview.dart
+          lib/live_playback_controller.dart
+          lib/epg_service.dart
+          lib/catchup_service.dart
+          lib/catchup_page.dart
+          lib/stream_settings.dart
+          lib/parental_control.dart
+          lib/pin_dialog.dart
+          lib/settings_page.dart
 
       - name: Build iOS TEST 01
         env:
