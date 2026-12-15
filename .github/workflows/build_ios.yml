@@ -1,0 +1,92 @@
+name: Build TVAllstream iOS 255 TEST 01
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - build-255-ios
+    paths:
+      - '.github/workflows/build_ios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/build-255-ios'
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Verify environment
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Restore iOS project
+        run: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios \
+              --project-name tvallstream \
+              --org com.tvall \
+              --no-pub .
+          fi
+
+      - name: Configure original Apple Bundle ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path('ios/Runner.xcodeproj/project.pbxproj')
+          content = p.read_text()
+          content = content.replace(
+              'com.tvall.tvallstream',
+              'com.tvall.stream'
+          )
+          p.write_text(content)
+
+          assert 'PRODUCT_BUNDLE_IDENTIFIER = com.tvall.stream;' in content
+          print('Bundle ID OK: com.tvall.stream')
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate translations
+        run: flutter gen-l10n
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+
+      - name: Build iOS TEST 01
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+
+          flutter build ios \
+            --release \
+            --no-codesign \
+            --build-name=1.0.255 \
+            --build-number=255 \
+            --no-tree-shake-icons \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+
+      - name: Verify iOS application
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+
+          /usr/libexec/PlistBuddy \
+            -c "Print CFBundleIdentifier" \
+            build/ios/iphoneos/Runner.app/Info.plist
+
+          echo "iOS BUILD 255 TEST 01 completed"
