@@ -1,0 +1,144 @@
+name: Upload TVAllstream iOS 255 TEST 02 to TestFlight - New App ID
+
+on:
+  push:
+    branches:
+      - build-255-ios-new
+    paths:
+      - '.github/workflows/upload_testflight.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: tvallstream-ios-255-test02-testflight-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/build-255-ios-new'
+    runs-on: macos-15-intel
+    environment: ios-upload-new
+    timeout-minutes: 30
+
+    steps:
+      - name: Select Xcode 26.3
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Download and verify exact previously signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/tvallstream-testflight-255"
+          mkdir -p "$work"
+          api="https://api.github.com/repos/Tvallstreams/tvallstream-apk/actions/artifacts/16917041336"
+          expected_sha="7a35c5d6f5472460402468cf52ebf21ac86eae37fec94d855dcd2f3e79d2c463"
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$api" -o "$work/artifact.json"
+          python3 - "$work/artifact.json" "$expected_sha" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          artifact = json.loads(Path(sys.argv[1]).read_text())
+          assert artifact["id"] == 16917041336, "Wrong artifact ID"
+          assert artifact["name"] == "TVAllstream-BUILD-255-iOS-TEST02-NEW-ID", "Wrong artifact name"
+          assert not artifact["expired"], "Artifact expired; do not rebuild or upload another artifact automatically"
+          run = artifact["workflow_run"]
+          assert run["id"] == 49614621846, "Wrong workflow run"
+          assert run["head_branch"] == "build-255-ios-new", "Wrong source branch"
+          assert run["head_sha"].startswith("84abd69"), "Wrong source commit"
+          if artifact.get("digest"):
+              assert artifact["digest"] == "sha256:" + sys.argv[2], "Wrong artifact digest"
+          print("Exact successful BUILD 255 TEST 02 artifact identified")
+          PY
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$api/zip" -o "$work/artifact.zip"
+          printf '%s  %s\n' "$expected_sha" "$work/artifact.zip" | shasum -a 256 -c -
+          unzip -tq "$work/artifact.zip"
+          unzip -q "$work/artifact.zip" -d "$work"
+          ipa="$work/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa"
+          test -f "$ipa"
+          unzip -tq "$ipa"
+          echo "Original signed IPA recovered without rebuilding"
+
+      - name: Verify new app identity and signature
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          work="$RUNNER_TEMP/tvallstream-testflight-255"
+          ipa="$work/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa"
+          mkdir -p "$work/inspection"
+          unzip -q "$ipa" -d "$work/inspection"
+          apps=("$work"/inspection/Payload/*.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          plist="$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = "com.tvallstream.ios"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "1.0.255"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")" = "255"
+          codesign --verify --deep --strict "$app"
+          codesign -d --verbose=4 "$app" 2>&1 | grep -Fx 'TeamIdentifier=3VKYYPYYLD'
+          security cms -D -i "$app/embedded.mobileprovision" > "$work/profile.plist"
+          python3 - "$work/profile.plist" <<'PY'
+          import plistlib
+          import sys
+          from pathlib import Path
+          profile = plistlib.loads(Path(sys.argv[1]).read_bytes())
+          assert profile["Entitlements"]["application-identifier"] == "3VKYYPYYLD.com.tvallstream.ios", "Wrong application identifier"
+          assert profile["Name"] == "TVAllstream-iOS-AppStore-2026", "Wrong provisioning profile"
+          assert not profile["Entitlements"].get("get-task-allow", False), "Development profile is not allowed"
+          print("New TVAllstream App Store distribution profile verified")
+          PY
+          echo "Bundle ID: com.tvallstream.ios | Version: 1.0.255 | Build: 255"
+
+      - name: Validate and upload to App Store Connect for TestFlight
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/tvallstream-testflight-255"
+          ipa="$work/TVAllstream-BUILD-255-iOS-TEST02-NEW-ID.ipa"
+          key_dir="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$key_dir"
+          test "$ASC_API_KEY_ID" = "RC7RDFPG6F"
+          test -n "$ASC_API_ISSUER_ID"
+          key="$key_dir/AuthKey_${ASC_API_KEY_ID}.p8"
+          test ! -e "$key"
+          trap 'rm -f "$key"' EXIT
+          python3 - "$key" <<'PY'
+          import base64
+          import os
+          import sys
+          from pathlib import Path
+          key = base64.b64decode(os.environ["ASC_API_KEY_P8_BASE64"], validate=True)
+          assert key.startswith(b"-----BEGIN PRIVATE KEY-----"), "Invalid Apple API private key"
+          assert b"-----END PRIVATE KEY-----" in key, "Incomplete Apple API private key"
+          Path(sys.argv[1]).write_bytes(key)
+          PY
+          chmod 600 "$key"
+          openssl pkey -in "$key" -noout
+          unset ASC_API_KEY_P8_BASE64
+          xcrun altool --validate-app --type ios --file "$ipa" \
+            --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+          xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+          echo "IPA uploaded to App Store Connect; wait for Apple processing in TestFlight."
+          echo "No App Store review or public release requested."
+
+      - name: Clean temporary files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/tvallstream-testflight-255"
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_RC7RDFPG6F.p8"
