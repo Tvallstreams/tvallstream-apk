@@ -17,6 +17,43 @@ jobs:
     environment: ios-signing
     timeout-minutes: 45
     steps:
+      - name: Preflight Apple signing secrets
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          python3 - <<'PYCODE'
+          import base64
+          import binascii
+          import os
+          import sys
+
+          failed = False
+          for name in ('IOS_CERTIFICATE_P12_BASE64', 'IOS_PROVISIONING_PROFILE_BASE64'):
+              value = os.environ.get(name, '')
+              if not value.strip():
+                  print(f'::error::{name} is missing or empty')
+                  failed = True
+                  continue
+              try:
+                  data = base64.b64decode(''.join(value.split()), validate=True)
+              except (ValueError, binascii.Error):
+                  print(f'::error::{name} is not valid Base64; replace this secret')
+                  failed = True
+                  continue
+              if len(data) < 128 or data[0] != 0x30:
+                  print(f'::error::{name} does not look like the expected binary certificate/profile; replace this secret')
+                  failed = True
+                  continue
+              print(f'{name}: Base64 verified ({len(data)} bytes)')
+          if not os.environ.get('IOS_CERTIFICATE_PASSWORD'):
+              print('::error::IOS_CERTIFICATE_PASSWORD is missing or empty')
+              failed = True
+          else:
+              print('IOS_CERTIFICATE_PASSWORD: present')
+          sys.exit(1 if failed else 0)
+          PYCODE
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
@@ -119,8 +156,27 @@ jobs:
           cert="$signing_dir/distribution.p12"
           profile="$signing_dir/profile.mobileprovision"
           keychain="$signing_dir/signing.keychain-db"
-          printf '%s' "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$cert"
-          printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$profile"
+          python3 - "$cert" "$profile" <<'PYCODE'
+          import base64
+          import binascii
+          import os
+          import sys
+          from pathlib import Path
+          files = (
+              ('IOS_CERTIFICATE_P12_BASE64', sys.argv[1]),
+              ('IOS_PROVISIONING_PROFILE_BASE64', sys.argv[2]),
+          )
+          for name, path in files:
+              try:
+                  value = ''.join(os.environ[name].split())
+                  data = base64.b64decode(value, validate=True)
+              except (KeyError, ValueError, binascii.Error):
+                  sys.exit(f'Invalid Base64 in {name}')
+              if len(data) < 128 or data[0] != 0x30:
+                  sys.exit(f'Invalid binary data in {name}')
+              Path(path).write_bytes(data)
+              print(f'{name}: decoded successfully')
+          PYCODE
           security cms -D -i "$profile" > "$signing_dir/profile.plist"
           python3 - "$signing_dir" <<'PY'
           import datetime
