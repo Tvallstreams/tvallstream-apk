@@ -28,6 +28,79 @@ jobs:
         with:
           channel: stable
 
+      - name: Restore iOS project
+        run: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --project-name tvallstream --org com.tvall --no-pub .
+          fi
+      - name: Configure new Apple Bundle ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('ios/Runner.xcodeproj/project.pbxproj')
+          content = p.read_text()
+          content = content.replace('com.tvall.tvallstream', 'com.tvallstream.ios')
+          assert 'PRODUCT_BUNDLE_IDENTIFIER = com.tvallstream.ios;' in content
+          p.write_text(content)
+          print('Bundle ID OK: com.tvallstream.ios')
+          PY
+      - name: Configure iOS landscape, app icon and Keychain
+        run: |
+          python3 - <<'PYCODE'
+          import json
+          import plistlib
+          import subprocess
+          from pathlib import Path
+          runner = Path('ios/Runner')
+          plist_path = runner / 'Info.plist'
+          info = plistlib.loads(plist_path.read_bytes())
+          landscape = ['UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+          info['UISupportedInterfaceOrientations'] = landscape
+          info['UISupportedInterfaceOrientations~ipad'] = landscape
+          info['UIRequiresFullScreen'] = True
+          info['CFBundleDisplayName'] = 'TVAllstream'
+          plist_path.write_bytes(plistlib.dumps(info))
+          # Use the existing app's own access group, not an external group.
+          entitlements = {'keychain-access-groups': ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']}
+          (runner / 'Release.entitlements').write_bytes(plistlib.dumps(entitlements))
+          icon_dir = runner / 'Assets.xcassets/AppIcon.appiconset'
+          contents_path = icon_dir / 'Contents.json'
+          contents = json.loads(contents_path.read_text())
+          source = Path('assets/images/ios_app_icon.png').resolve()
+          assert source.is_file(), 'Original TVAllstream iOS icon missing'
+          generated = 0
+          # Let iOS derive optional dark/tinted icon variants from our base.
+          # Do not leave a Flutter placeholder in any theme.
+          contents['images'] = [item for item in contents['images']
+                                if not item.get('appearance') and not item.get('appearances')]
+          for item in contents['images']:
+              # Respect the generated Flutter/Xcode icon asset dimensions.
+              width, height = map(float, item['size'].split('x'))
+              scale = float(item.get('scale', '1x').removesuffix('x'))
+              w, h = round(width * scale), round(height * scale)
+              filename = item.get('filename') or f'TVAllstream-{w}x{h}.png'
+              assert Path(filename).name == filename
+              item['filename'] = filename
+              subprocess.run(['sips', '-s', 'format', 'png', '-z', str(h), str(w),
+                              str(source), '--out', str(icon_dir / filename)], check=True)
+              generated += 1
+          assert generated and any(item.get('size') == '1024x1024' and item.get('filename')
+                                   for item in contents['images']), 'App Store icon missing'
+          contents_path.write_text(json.dumps(contents, indent=2) + '\n')
+          # Add ONLY the iOS native library to the ephemeral macOS build.
+          # Leave the repository pubspec and all Android/Windows builds unchanged.
+          pubspec = Path('pubspec.yaml')
+          text = pubspec.read_text()
+          anchor = '  media_kit_libs_android_video: ^1.3.7\n'
+          assert text.count(anchor) == 1 and 'media_kit_libs_ios_video:' not in text
+          pubspec.write_text(text.replace(anchor, anchor + '  media_kit_libs_ios_video: 1.1.4\n'))
+          print('Landscape, app icon, private Keychain group and iOS media library configured')
+          PYCODE
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Generate translations
+        run: flutter gen-l10n
+
       - name: Build for iPad Simulator
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
