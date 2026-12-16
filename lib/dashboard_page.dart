@@ -9,11 +9,11 @@ import 'package:http/http.dart' as http;
 import 'player_page.dart';
 import 'movie_details_page.dart';
 import 'series_details_page.dart';
-import 'live_preview.dart';
+import 'playback/media3_live_preview.dart';
 import 'epg_service.dart';
 import 'catchup_service.dart';
 import 'catchup_page.dart';
-import 'live_playback_controller.dart';
+import 'playback/media3_live_controller.dart';
 import 'content_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/app_localizations.dart';
@@ -32,7 +32,7 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DState extends State<DashboardPage> {
-  late final LivePlaybackController _live = LivePlaybackController(
+  late final Media3LiveController _live = Media3LiveController(
     isAuthorized: () => mounted && !_leaving && _authorized &&
         !_licenseUnavailable && _dateValid && tab == 'live' &&
         _sessionUid != null && Supabase.instance.client.auth.currentUser?.id == _sessionUid,
@@ -219,6 +219,9 @@ class _DState extends State<DashboardPage> {
       final alt = _catchup.buildPlaybackUri(dns: widget.dnsUrl, username: widget.username,
         password: widget.password, channel: channel, programme: programme, serverUtcOffset: offset, extension: 'm3u8');
       await _live.stop();
+      if (_live.releaseUncertain) {
+        throw StateError('LIVE_RELEASE_UNCERTAIN');
+      }
       if (!_catchupAuthorized || ModalRoute.of(context)?.isCurrent != true) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlayerPage(
         title: programme.title, url: uri.toString(), urlAlt: alt?.toString(), type: 'vod')));
@@ -351,6 +354,13 @@ class _DState extends State<DashboardPage> {
         _epgLoading = false;
         await _live.stop();
         if (!mounted || _leaving) return;
+
+        if (_live.releaseUncertain) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(AppLocalizations.of(context).error)),
+          );
+          return;
+        }
         setState(() { _selectedLiveId = null; _fullscreen = false; });
       }
       await _loadTab(next);
@@ -362,9 +372,10 @@ class _DState extends State<DashboardPage> {
   Widget _preview() => ListenableBuilder(
     key: _liveSurfaceKey,
     listenable: _live,
-    builder: (context, _) => LivePreview(
+    builder: (context, _) => Media3LivePreview(
       controller: _live.controller, channelName: _live.channelName,
       loading: _live.loading, failed: _live.failed, fullscreen: _fullscreen,
+      recovering: _live.recovering, buffering: _live.buffering,
       onFullscreen: _fullscreen ? _collapseLive : _expandLive,
       onRetry: () => unawaited(_live.retry()),
     ),
