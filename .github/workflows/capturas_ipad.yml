@@ -1,0 +1,86 @@
+name: TVAllstream iPad 259 Capturas
+
+on:
+  push:
+    branches:
+      - ipad-capturas-259
+    paths:
+      - ".github/workflows/capturas_ipad.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build for iPad Simulator
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          flutter pub get
+          flutter build ios --simulator --debug --no-codesign --build-name=1.0.259 --build-number=259 --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+
+      - name: Start iPad 13 inch
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          data = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))
+          for runtime, devices in sorted(data["devices"].items(), reverse=True):
+              for d in devices:
+                  if "iPad Pro 13-inch" in d["name"] and d.get("isAvailable"):
+                      with open(os.environ["GITHUB_ENV"], "a") as f:
+                          f.write("SIM_ID=" + d["udid"] + "\n")
+                      print(d["name"], runtime)
+                      raise SystemExit(0)
+          raise SystemExit("iPad 13 inch unavailable")
+          PY
+
+      - name: Install and open TVAllstream
+        run: |
+          xcrun simctl boot "$SIM_ID"
+          xcrun simctl bootstatus "$SIM_ID" -b
+          APP=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          test -d "$APP"
+          xcrun simctl install "$SIM_ID" "$APP"
+          xcrun simctl launch "$SIM_ID" com.tvallstream.ios
+          sleep 25
+          mkdir -p "$RUNNER_TEMP/ipad-inicial"
+          xcrun simctl io "$SIM_ID" screenshot "$RUNNER_TEMP/ipad-inicial/ativacao.png"
+
+      - name: Upload initial screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-ativacao
+          path: ${{ runner.temp }}/ipad-inicial/
+          retention-days: 1
+
+      - name: Capture after activation
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipad-final"
+          for i in $(seq 1 16); do
+            sleep 30
+            xcrun simctl io "$SIM_ID" screenshot "$RUNNER_TEMP/ipad-final/captura-$i.png"
+          done
+
+      - name: Upload final screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-capturas-259
+          path: ${{ runner.temp }}/ipad-final/
+          retention-days: 1
