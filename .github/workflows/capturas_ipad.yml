@@ -101,13 +101,81 @@ jobs:
       - name: Generate translations
         run: flutter gen-l10n
 
+      - name: Configure simulator signing and diagnostics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib
+
+          runner = Path('ios/Runner')
+          entitlements = {
+              'application-identifier': 'com.tvallstream.ios',
+              'keychain-access-groups': ['com.tvallstream.ios']
+          }
+          (runner / 'DebugProfile.entitlements').write_bytes(plistlib.dumps(entitlements))
+
+          path = Path('lib/main.dart')
+          text = path.read_text()
+
+          def replace_once(old, new):
+              global text
+              assert text.count(old) == 1, old
+              text = text.replace(old, new, 1)
+
+          replace_once(
+              '  try {\n    if (Platform.isAndroid',
+              "  var initStage = 'orientation';\n  try {\n    if (Platform.isAndroid"
+          )
+          replace_once(
+              '      MediaKit.ensureInitialized();',
+              "      initStage = 'media-kit';\n      MediaKit.ensureInitialized();"
+          )
+          replace_once(
+              '    await languageController.load();',
+              "    initStage = 'language';\n    await languageController.load();"
+          )
+          replace_once(
+              '    if (supabaseKey.isEmpty) {',
+              "    initStage = 'supabase-key';\n    if (supabaseKey.isEmpty) {"
+          )
+          replace_once(
+              '    await Supabase.initialize(',
+              "    initStage = 'supabase';\n    await Supabase.initialize("
+          )
+          replace_once(
+              "  } catch (_) {\n    debugPrint('[TVAllstream] INITIALIZATION_ERROR');\n\n    runApp(const MaterialApp(",
+              "  } catch (error) {\n    final diagnostic = 'INIT $initStage / ${error.runtimeType}' + (error is PlatformException ? ' / ${error.code}' : '');\n    debugPrint(diagnostic);\n\n    runApp(MaterialApp("
+          )
+          replace_once(
+              "'Unable to initialize TVAllstream.',",
+              'diagnostic,'
+          )
+          path.write_text(text)
+          PY
+
+          ruby -r xcodeproj - <<'RUBY'
+          project = Xcodeproj::Project.open('ios/Runner.xcodeproj')
+          target = project.targets.find { |t| t.name == 'Runner' }
+          abort 'Runner target missing' unless target
+          config = target.build_configurations.find { |c| c.name == 'Debug' }
+          abort 'Debug configuration missing' unless config
+
+          settings = config.build_settings
+          settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/DebugProfile.entitlements'
+          settings['CODE_SIGN_STYLE'] = 'Automatic'
+          settings['CODE_SIGN_IDENTITY[sdk=iphonesimulator*]'] = '-'
+          settings['CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]'] = 'YES'
+
+          project.save
+          RUBY
+
       - name: Build for iPad Simulator
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           flutter pub get
-          flutter build ios --simulator --debug --no-codesign --build-name=1.0.259 --build-number=259 --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build ios --simulator --debug --build-name=1.0.259 --build-number=259 --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Start iPad 13 inch
         run: |
