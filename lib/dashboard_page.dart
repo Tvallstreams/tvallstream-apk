@@ -246,6 +246,106 @@ class _DState extends State<DashboardPage> {
   FocusNode? _previousLiveFocus;
   List<dynamic> _fullscreenChannels = [];
   bool _fullscreenZapping = false;
+  bool _mobileZapVisible = false;
+  Timer? _mobileZapTimer;
+
+  void _showMobileZapControls() {
+    if (!mounted || !Platform.isIOS || !_fullscreen || _leaving) return;
+
+    if (!_mobileZapVisible) {
+      setState(() => _mobileZapVisible = true);
+    }
+
+    _mobileZapTimer?.cancel();
+    _mobileZapTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _fullscreen && !_leaving) {
+        setState(() => _mobileZapVisible = false);
+      }
+    });
+  }
+
+  void _tapMobileZap(int delta) {
+    _showMobileZapControls();
+    unawaited(_zapFullscreen(delta));
+  }
+
+  Widget _mobileZapButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback? action,
+  }) {
+    return IconButton(
+      tooltip: label,
+      iconSize: 30,
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0x66000000),
+        foregroundColor: gold,
+        disabledForegroundColor: Colors.white24,
+        minimumSize: const Size(48, 48),
+        shape: const CircleBorder(),
+      ),
+      onPressed: action,
+      icon: Icon(icon),
+    );
+  }
+
+  Widget _fullscreenPreview() {
+    if (!Platform.isIOS) return _preview();
+
+    final l = AppLocalizations.of(context);
+    final index = _fullscreenChannels.indexWhere(
+      (item) => _liveId(item) == _selectedLiveId,
+    );
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _showMobileZapControls(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _preview(),
+          if (_mobileZapVisible)
+            SafeArea(
+              minimum: const EdgeInsets.all(12),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _mobileZapButton(
+                      icon: Icons.chevron_left,
+                      label: l.previous,
+                      action: index > 0
+                          ? () => _tapMobileZap(-1)
+                          : null,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _mobileZapButton(
+                      icon: Icons.chevron_right,
+                      label: l.next,
+                      action: index >= 0 &&
+                              index + 1 < _fullscreenChannels.length
+                          ? () => _tapMobileZap(1)
+                          : null,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.topLeft,
+                    child: _mobileZapButton(
+                      icon: Icons.arrow_back,
+                      label: l.back,
+                      action: _collapseLive,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _zapFullscreen(int delta) async {
     if (!mounted || !_fullscreen || _fullscreenZapping || _leaving ||
@@ -324,11 +424,16 @@ class _DState extends State<DashboardPage> {
     _previousLiveFocus = FocusManager.instance.primaryFocus;
     _fullscreenChannels = List<dynamic>.of(filtered);
     setState(() => _fullscreen = true);
+    _showMobileZapControls();
   }
 
   void _collapseLive() {
     if (!mounted || !_fullscreen) return;
-    setState(() => _fullscreen = false);
+    _mobileZapTimer?.cancel();
+    setState(() {
+      _fullscreen = false;
+      _mobileZapVisible = false;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _leaving) return;
       final index = filtered.indexWhere((item) => _liveId(item) == _selectedLiveId);
@@ -365,7 +470,9 @@ class _DState extends State<DashboardPage> {
     builder: (context, _) => LivePreview(
       controller: _live.controller, channelName: _live.channelName,
       loading: _live.loading, failed: _live.failed, fullscreen: _fullscreen,
-      onFullscreen: _fullscreen ? _collapseLive : _expandLive,
+      onFullscreen: _fullscreen
+          ? (Platform.isIOS ? _showMobileZapControls : _collapseLive)
+          : _expandLive,
       onRetry: () => unawaited(_live.retry()),
     ),
   );
@@ -515,7 +622,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); _firstLiveFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _mobileZapTimer?.cancel(); _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); _firstLiveFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -985,7 +1092,7 @@ class _DState extends State<DashboardPage> {
            if (event is KeyDownEvent) unawaited(_zapFullscreen(up ? -1 : 1));
            return KeyEventResult.handled;
          },
-         child: _preview(),
+         child: _fullscreenPreview(),
        )),
        ]))))))));
   }
