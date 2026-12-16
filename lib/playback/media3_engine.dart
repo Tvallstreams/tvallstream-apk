@@ -97,6 +97,7 @@ class Media3Engine {
 
       final player = VideoPlayerController.networkUrl(
         uri,
+        viewType: VideoViewType.platformView,
         formatHint: uri.path.toLowerCase().endsWith('.m3u8')
             ? VideoFormat.hls
             : null,
