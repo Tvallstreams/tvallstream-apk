@@ -1,5 +1,5 @@
 
-name: Build TVAllstream Android 253 FINAL AAB
+name: Build TVAllstream Android 262 FINAL AAB
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-253-final'
+    if: github.ref == 'refs/heads/build-262-android-circular-zapping'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -158,7 +158,10 @@ jobs:
         run: flutter gen-l10n
 
       - name: Analyze active Dart files
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/session_guard.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/subscription_service.dart lib/subscription_overlay.dart lib/content_cache.dart lib/live_preview.dart lib/live_playback_controller.dart lib/epg_service.dart lib/catchup_service.dart lib/catchup_page.dart lib/stream_settings.dart lib/parental_control.dart lib/pin_dialog.dart lib/settings_page.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/movie_details_page.dart lib/movie_info_service.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/session_guard.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/subscription_service.dart lib/subscription_overlay.dart lib/content_cache.dart lib/live_preview.dart lib/live_playback_controller.dart lib/epg_service.dart lib/catchup_service.dart lib/catchup_page.dart lib/stream_settings.dart lib/parental_control.dart lib/pin_dialog.dart lib/settings_page.dart lib/playback/media3_engine.dart lib/playback/media3_live_controller.dart lib/playback/media3_live_preview.dart lib/playback/playback_state.dart lib/playback/recovery_policy.dart
+
+      - name: Test recovery policy
+        run: flutter test test/recovery_policy_test.dart
 
       - name: Configure Google Play package and signing
         env:
@@ -274,22 +277,22 @@ jobs:
 
           flutter build appbundle \
             --release \
-            --build-number=253 \
-            --build-name=1.0.253 \
+            --build-number=262 \
+            --build-name=1.0.262 \
             --no-tree-shake-icons \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
           mkdir -p dist
 
           cp build/app/outputs/bundle/release/app-release.aab \
-            dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab
+            dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab
 
       - name: Verify AAB signature
         shell: bash
         run: |
           set -euo pipefail
 
-          aab="dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab"
+          aab="dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab"
 
           jarsigner -verify "$aab"
 
@@ -313,7 +316,7 @@ jobs:
           python3 - <<'PY'
           from zipfile import ZipFile
 
-          path = 'dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab'
+          path = 'dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab'
 
           with ZipFile(path) as z:
               architectures = {
@@ -335,7 +338,7 @@ jobs:
       - name: Upload signed Google Play AAB
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-253-GOOGLEPLAY-FINAL-AAB
-          path: dist/TVAllstream-BUILD-253-GOOGLEPLAY-FINAL.aab
+          name: TVAllstream-BUILD-262-GOOGLEPLAY-FINAL-AAB
+          path: dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab
           if-no-files-found: error
           retention-days: 30
