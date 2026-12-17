@@ -250,12 +250,43 @@ class _DState extends State<DashboardPage> {
   List<dynamic> _fullscreenChannels = [];
   bool _fullscreenZapping = false;
 
+  final FocusNode _lastLiveFocus = FocusNode();
+
+  void _wrapLiveList(bool toLast, int count) {
+    if (!mounted || _leaving || _fullscreen ||
+        tab != 'live' || _switching ||
+        count <= 1 || !scrollCtrl.hasClients) return;
+
+    final category = selCat;
+    final search = query;
+    final target = toLast ? _lastLiveFocus : _firstLiveFocus;
+    final position = scrollCtrl.position;
+
+    scrollCtrl.jumpTo(toLast
+        ? position.maxScrollExtent
+        : position.minScrollExtent);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leaving || _fullscreen ||
+          tab != 'live' || _switching ||
+          selCat != category || query != search ||
+          ModalRoute.of(context)?.isCurrent != true) return;
+
+      if (target.context != null && target.canRequestFocus) {
+        target.requestFocus();
+      }
+    });
+
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   Future<void> _zapFullscreen(int delta) async {
     if (!mounted || !_fullscreen || _fullscreenZapping || _leaving ||
         !_authorized || _licenseUnavailable || _openingContent || _switching) return;
     final index = _fullscreenChannels.indexWhere((item) => _liveId(item) == _selectedLiveId);
-    final next = index + delta;
-    if (index < 0 || next < 0 || next >= _fullscreenChannels.length) return;
+    final count = _fullscreenChannels.length;
+    if (index < 0 || count <= 1) return;
+    final next = (index + delta) % count;
     _fullscreenZapping = true;
     try {
       final item = _fullscreenChannels[next];
@@ -526,7 +557,7 @@ class _DState extends State<DashboardPage> {
       });
     } finally { _checking = false; }
   }
-  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); _firstLiveFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
+  @override void dispose(){ _epgTimer?.cancel(); _epgGeneration++; _live.dispose(); _contentTimer?.cancel(); _licenseTimer?.cancel(); _zapTargetFocus.dispose(); _firstLiveFocus.dispose(); _lastLiveFocus.dispose(); scrollCtrl.dispose(); categoryCtrl.dispose(); _searchButtonFocus.dispose(); _homeFocus.dispose(); super.dispose(); }
 
   Future<http.Response> _getWithRetry(Uri endpoint, Duration timeout, bool Function() active) async {
     for (var attempt = 0; ; attempt++) {
@@ -924,9 +955,31 @@ class _DState extends State<DashboardPage> {
                 final item = visible[i];
                 final selected = _selectedLiveId == _liveId(item);
                 final image = (item['stream_icon'] ?? '').toString();
-                return Row(children: [
+                return Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, event) {
+                    final key = event.logicalKey;
+                    final wrapUp = i == 0 &&
+                        key == LogicalKeyboardKey.arrowUp;
+                    final wrapDown = i == visible.length - 1 &&
+                        key == LogicalKeyboardKey.arrowDown;
+
+                    if (!wrapUp && !wrapDown) {
+                      return KeyEventResult.ignored;
+                    }
+
+                    if (event is KeyDownEvent ||
+                        event is KeyRepeatEvent) {
+                      _wrapLiveList(wrapUp, visible.length);
+                    }
+
+                    return KeyEventResult.handled;
+                  },
+                  child: Row(children: [
                   Expanded(child: TextButton(
-                    focusNode: i == 0 ? _firstLiveFocus : null,
+                    focusNode: i == 0 ? _firstLiveFocus :
+                        i == visible.length - 1 ? _lastLiveFocus : null,
                     style: tvButtonStyle.copyWith(alignment: Alignment.centerLeft,
                       backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? gold : selected ? const Color(0xFF665522) : Colors.transparent)),
                     onPressed: _switching ? null : () => _selectLive(item),
@@ -936,7 +989,7 @@ class _DState extends State<DashboardPage> {
                       Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
                     ]),
                   )),
-                ]);
+                ]));
               },
             ) : GridView.builder(
               controller: scrollCtrl, cacheExtent: _zapFocusKey != null ? 5000 : null, padding: const EdgeInsets.all(12), itemCount: visible.length,
