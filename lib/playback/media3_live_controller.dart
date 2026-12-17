@@ -1,17 +1,21 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
+import 'package:flutter/widgets.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../player_page.dart';
 import 'media3_engine.dart';
 import 'playback_state.dart';
 import 'recovery_policy.dart';
 
-class Media3LiveController extends ChangeNotifier {
+class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
   Media3LiveController({
     required this.isAuthorized,
     this.onChannelReady,
   }) {
+    WidgetsBinding.instance.addObserver(this);
+    _foreground = _visible(WidgetsBinding.instance.lifecycleState);
     _watchdog = Timer.periodic(
       RecoveryPolicy.watchdogInterval,
       (_) => _watch(),
@@ -39,6 +43,48 @@ class Media3LiveController extends ChangeNotifier {
   int _attempts = 0;
 
   bool _disposed = false;
+  bool _foreground = true;
+  bool? _wakeRequested = false;
+  Future<void> _wakeQueue = Future<void>.value();
+
+  bool _visible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = _visible(state);
+    _syncWakeLock(force: state == AppLifecycleState.resumed);
+  }
+
+  void _syncWakeLock({bool force = false}) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+
+    final enabled = !_disposed &&
+        _foreground &&
+        _channel != null &&
+        _authorized() &&
+        (_state == PlaybackState.opening ||
+         _state == PlaybackState.playing ||
+         _state == PlaybackState.buffering ||
+         _state == PlaybackState.recovering);
+
+    if (!force && _wakeRequested == enabled) return;
+    _wakeRequested = enabled;
+
+    _wakeQueue = _wakeQueue.then((_) async {
+      if (_wakeRequested != enabled) return;
+
+      try {
+        await WakelockPlus.toggle(enable: enabled);
+        debugPrint('[TVAllstream][MEDIA3] WAKELOCK_$enabled');
+      } catch (_) {
+        if (_wakeRequested == enabled) _wakeRequested = null;
+        debugPrint('[TVAllstream][MEDIA3] WAKELOCK_FAILED');
+      }
+    });
+  }
   bool _announced = false;
 
   List<Uri> _urls = [];
@@ -73,6 +119,7 @@ class Media3LiveController extends ChangeNotifier {
   void _setState(PlaybackState state) {
     if (_disposed) return;
     _state = state;
+    _syncWakeLock();
     notifyListeners();
   }
 
@@ -206,6 +253,8 @@ class Media3LiveController extends ChangeNotifier {
       return;
     }
 
+    _syncWakeLock();
+
     final player = _attached;
     if (player == null) return;
 
@@ -288,12 +337,7 @@ class Media3LiveController extends ChangeNotifier {
       return;
     }
 
-    if (_attempts >= RecoveryPolicy.maxAttempts) {
-      _setState(PlaybackState.failed);
-      return;
-    }
-
-    final delay = RecoveryPolicy.retryDelays[_attempts];
+    final delay = RecoveryPolicy.retryDelay(_attempts);
     _attempts++;
 
     debugPrint('[TVAllstream][MEDIA3] RETRY $_attempts');
@@ -342,6 +386,8 @@ class Media3LiveController extends ChangeNotifier {
     if (_disposed) return;
 
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _syncWakeLock(force: true);
     ++_generation;
 
     _watchdog?.cancel();

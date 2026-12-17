@@ -11,4 +11,11 @@ class RecoveryPolicy {
   ];
 
   static int get maxAttempts => retryDelays.length;
+
+  static Duration retryDelay(int attempt) {
+    if (attempt < retryDelays.length) return retryDelays[attempt];
+    if (attempt == retryDelays.length) return const Duration(seconds: 15);
+    if (attempt == retryDelays.length + 1) return const Duration(seconds: 30);
+    return const Duration(seconds: 60);
+  }
 }
