@@ -18,7 +18,7 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
     _foreground = _visible(WidgetsBinding.instance.lifecycleState);
     _watchdog = Timer.periodic(
       RecoveryPolicy.watchdogInterval,
-      (_) => _watch(),
+      (_) => unawaited(_watch()),
     );
   }
 
@@ -38,6 +38,9 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
   final Stopwatch _stable = Stopwatch();
 
   Duration _lastPosition = Duration.zero;
+  Duration? _lastNativePosition;
+  VideoPlayerController? _positionProbe;
+  int _positionSamples = 0;
 
   int _generation = 0;
   int _attempts = 0;
@@ -210,6 +213,8 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
 
       _attached = player;
       _lastPosition = player.value.position;
+      _lastNativePosition = null;
+      _positionSamples = 0;
 
       _progress
         ..reset()
@@ -245,7 +250,7 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void _watch() {
+  Future<void> _watch() async {
     if (_disposed) return;
 
     if (_channel != null && !_authorized()) {
@@ -256,23 +261,82 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
     _syncWakeLock();
 
     final player = _attached;
-    if (player == null) return;
+
+    if (player == null || identical(_positionProbe, player)) return;
+
+    final generation = _generation;
+
+    if (player.value.hasError) {
+      unawaited(_recover(generation));
+      return;
+    }
+
+    _positionProbe = player;
+    Duration? nativePosition;
+
+    try {
+      nativePosition = await player.position.timeout(
+        const Duration(seconds: 2),
+      );
+
+      if (nativePosition?.isNegative ?? false) {
+        nativePosition = null;
+      }
+    } catch (_) {
+      nativePosition = null;
+    } finally {
+      if (identical(_positionProbe, player)) {
+        _positionProbe = null;
+      }
+    }
+
+    if (!_current(generation) ||
+        !identical(_attached, player)) return;
+
+    if (!_authorized()) {
+      unawaited(_stop(PlaybackState.unauthorized));
+      return;
+    }
 
     final value = player.value;
 
     if (value.hasError) {
-      unawaited(_recover(_generation));
+      unawaited(_recover(generation));
       return;
     }
 
-    final advancing = value.position != _lastPosition;
+    final nativeAdvancing = nativePosition != null &&
+        nativePosition != _lastNativePosition;
 
-    if (advancing) {
-      _lastPosition = value.position;
+    final uiAdvancing = value.position != _lastPosition;
+
+    if (nativePosition != null) {
+      _lastNativePosition = nativePosition;
+    }
+
+    _lastPosition = value.position;
+
+    final advancing = nativeAdvancing || uiAdvancing;
+    final healthy = value.isPlaying && !value.isBuffering;
+
+    if (advancing || (nativePosition == null && healthy)) {
       _progress.reset();
     }
 
-    if (advancing && value.isPlaying && !value.isBuffering) {
+    _positionSamples++;
+
+    if (_positionSamples == 1 ||
+        (_positionSamples <= 30 && _positionSamples % 10 == 0)) {
+      debugPrint(
+        '[TVAllstream][MEDIA3] POSITION_CHECK '
+        'native_ms=${nativePosition?.inMilliseconds ?? -1} '
+        'ui_ms=${value.position.inMilliseconds} '
+        'duration_ms=${value.duration.inMilliseconds} '
+        'playing=${value.isPlaying} buffering=${value.isBuffering}',
+      );
+    }
+
+    if (advancing && healthy) {
       if (!_stable.isRunning) {
         _stable.start();
       }
@@ -288,7 +352,7 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
 
     if (_progress.elapsed >= RecoveryPolicy.stallTimeout) {
       debugPrint('[TVAllstream][MEDIA3] STALL_DETECTED');
-      unawaited(_recover(_generation));
+      unawaited(_recover(generation));
       return;
     }
 
@@ -300,6 +364,7 @@ class Media3LiveController extends ChangeNotifier with WidgetsBindingObserver {
       _setState(next);
     }
   }
+
 
   Future<void> _recover(int generation) async {
     if (!_current(generation)) return;
