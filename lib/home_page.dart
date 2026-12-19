@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 228 WINDOWS
+// home_page.dart - BUILD 266 WINDOWS GOLD (visual only)
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'language_selector.dart';
+import 'samsung_menu_icons.dart';
 import 'l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -48,9 +49,13 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const gold = Color(0xFFFFD700);
-  static const darkGold = Color(0xFF92752D);
-  static const background = Color(0xFF0A0A0A);
+  static const gold = Color(0xFFF0C778);
+  static const darkGold = Color(0xFFB48B4A);
+  static const background = Color(0xFF080808);
+  static const focusGold = Color(0xFFFFDF88);
+  static const focusText = Color(0xFFFFE0A0);
+  static const panel = Color(0xFF171717);
+  static const focusedPanel = Color(0xFF24211B);
 
   Timer? _clockTimer;
   Timer? _licenseTimer;
@@ -222,7 +227,7 @@ class _HomePageState extends State<HomePage> {
       builder: (dialogContext) {
         final l10n = AppLocalizations.of(dialogContext);
         return AlertDialog(
-          backgroundColor: const Color(0xFF1A1A1A),
+          backgroundColor: panel,
           title: Text(
             l10n.exitConfirm,
             style: const TextStyle(color: gold),
@@ -256,94 +261,84 @@ class _HomePageState extends State<HomePage> {
 
   Widget _menuButton({
     required String label,
-    required IconData icon,
+    required String icon,
     required VoidCallback? onPressed,
     required bool large,
     bool autofocus = false,
+    required bool compact,
   }) {
+    bool highlighted(Set<WidgetState> states) =>
+        !states.contains(WidgetState.disabled) &&
+        (states.contains(WidgetState.focused) ||
+         states.contains(WidgetState.hovered));
+
+    Widget image(double size) => Builder(
+      builder: (context) => Image.memory(
+        SamsungMenuIcons.bytes(icon),
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        color: DefaultTextStyle.of(context).style.color ?? gold,
+        colorBlendMode: BlendMode.srcIn,
+        excludeFromSemantics: true,
+      ),
+    );
+
     return SizedBox(
-      height: large ? 190 : 78,
+      height: double.infinity,
       child: ElevatedButton(
         autofocus: autofocus,
         onPressed: onPressed,
         style: ButtonStyle(
-          elevation: const WidgetStatePropertyAll(0),
-          foregroundColor:
-              const WidgetStatePropertyAll(gold),
-          backgroundColor:
-              WidgetStateProperty.resolveWith<Color>(
-            (states) {
-              if (states.contains(WidgetState.disabled)) {
-                return const Color(0xFF181818);
-              }
-
-              if (states.contains(WidgetState.focused) ||
-                  states.contains(WidgetState.hovered)) {
-                return const Color(0xFF92752D);
-              }
-
-              return const Color(0xFF25200F);
-            },
-          ),
-          side: WidgetStateProperty.resolveWith<BorderSide>(
-            (states) {
-              final selected =
-                  states.contains(WidgetState.focused) ||
-                  states.contains(WidgetState.hovered);
-
-              return BorderSide(
-                color: selected ? Colors.white : darkGold,
-                width: selected ? 2.5 : 1,
-              );
-            },
-          ),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-            ),
-          ),
+          elevation: WidgetStateProperty.resolveWith<double>(
+            (states) => highlighted(states) ? 7 : 0),
+          shadowColor: const WidgetStatePropertyAll(Color(0xA6FFC743)),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(
+            horizontal: compact ? 6 : 16, vertical: 4)),
+          foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) return const Color(0xFF94908A);
+            return highlighted(states) ? focusText : gold;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) return const Color(0xFF141414);
+            return highlighted(states) ? focusedPanel : panel;
+          }),
+          overlayColor: const WidgetStatePropertyAll(Color(0x12F0C778)),
+          side: WidgetStateProperty.resolveWith<BorderSide>((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return const BorderSide(color: Color(0xFF554A36));
+            }
+            return BorderSide(
+              color: highlighted(states) ? focusGold : darkGold,
+              width: highlighted(states) ? 3 : 1.4,
+            );
+          }),
+          shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 10 : 14),
+          )),
         ),
-        child: large
-            ? Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: 70,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: 30,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        child: LayoutBuilder(builder: (context, size) {
+          final iconSize = large
+              ? (size.maxHeight * .50).clamp(32.0, 132.0).toDouble()
+              : (size.maxHeight * .52).clamp(18.0, 48.0).toDouble();
+          final labelSize = large
+              ? (size.maxHeight * .15).clamp(13.0, 32.0).toDouble()
+              : (size.maxHeight * .27).clamp(11.0, 20.0).toDouble();
+          final text = Text(label, maxLines: 1, textAlign: TextAlign.center,
+            style: TextStyle(fontSize: labelSize, fontWeight: FontWeight.bold));
+          return large
+              ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  image(iconSize),
+                  SizedBox(height: compact ? 4 : 12),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: text)),
+                ])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  image(iconSize.clamp(0.0, size.maxWidth * .32).toDouble()),
+                  SizedBox(width: compact ? 4 : 8),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: text)),
+                ]);
+        }),
       ),
     );
   }
@@ -363,18 +358,29 @@ class _HomePageState extends State<HomePage> {
 
     return Scaffold(
       backgroundColor: background,
-      body: SafeArea(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -.2), radius: .85,
+            colors: [Color(0xFF171717), Color(0xFF0B0B0B), Color(0xFF070707)],
+            stops: [0, .62, 1],
+          ),
+        ),
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final narrow = constraints.maxWidth < 750;
+            final columns = constraints.maxWidth < 420 ? 1 : 3;
+            final margin = narrow ? 12.0 : 32.0;
+            final mainHeight = narrow ? 125.0 :
+                (constraints.maxHeight * .34).clamp(150.0, 300.0).toDouble();
+            final secondaryHeight = narrow ? 52.0 : 78.0;
 
             return SingleChildScrollView(
-              padding: EdgeInsets.all(narrow ? 16 : 40),
+              padding: EdgeInsets.all(margin),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
-                  ),
+                  constraints: const BoxConstraints(maxWidth: 1440),
                   child: Column(
                     children: [
                       SizedBox(
@@ -385,11 +391,20 @@ class _HomePageState extends State<HomePage> {
                         spacing: 20,
                         runSpacing: 12,
                         children: [
-                          Image.asset(
-                            'assets/images/logo.png',
-                            width: narrow ? 85 : 115,
-                            height: narrow ? 85 : 115,
-                            fit: BoxFit.contain,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset('assets/images/logo.png',
+                                width: narrow ? 44 : 64,
+                                height: narrow ? 44 : 64,
+                                fit: BoxFit.contain),
+                              SizedBox(width: narrow ? 8 : 16),
+                              Flexible(child: Text('TVAllstream',
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: gold,
+                                  fontSize: narrow ? 22 : 34,
+                                  fontWeight: FontWeight.bold))),
+                            ],
                           ),
                           Wrap(
                             spacing: 16,
@@ -405,20 +420,21 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
                       ),
-                      const SizedBox(height: 45),
+                      SizedBox(height: narrow ? 16 : 36),
 
                       GridView.count(
-                        crossAxisCount: narrow ? 1 : 3,
+                        crossAxisCount: columns,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
-                        crossAxisSpacing: 20,
+                        crossAxisSpacing: narrow ? 8 : 16,
                         mainAxisSpacing: 20,
-                        mainAxisExtent: 190,
+                        mainAxisExtent: mainHeight,
                         children: [
                           _menuButton(
                             label: l10n.liveTv.toUpperCase(),
-                            icon: Icons.live_tv,
+                            icon: 'live',
+                            compact: narrow,
                             large: true,
                             autofocus: true,
                             onPressed: enabled
@@ -427,7 +443,8 @@ class _HomePageState extends State<HomePage> {
                           ),
                           _menuButton(
                             label: l10n.movies.toUpperCase(),
-                            icon: Icons.movie_outlined,
+                            icon: 'movies',
+                            compact: narrow,
                             large: true,
                             onPressed: enabled
                                 ? () => _openSection('vod')
@@ -435,7 +452,8 @@ class _HomePageState extends State<HomePage> {
                           ),
                           _menuButton(
                             label: l10n.series.toUpperCase(),
-                            icon: Icons.video_library_outlined,
+                            icon: 'series',
+                            compact: narrow,
                             large: true,
                             onPressed: enabled
                                 ? () => _openSection('series')
@@ -444,40 +462,43 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
 
-                      const SizedBox(height: 25),
+                      SizedBox(height: narrow ? 12 : 25),
 
                       GridView.count(
-                        crossAxisCount: narrow ? 1 : 3,
+                        crossAxisCount: columns,
                         shrinkWrap: true,
                         physics:
                             const NeverScrollableScrollPhysics(),
-                        crossAxisSpacing: 20,
+                        crossAxisSpacing: narrow ? 8 : 16,
                         mainAxisSpacing: 12,
-                        mainAxisExtent: 78,
+                        mainAxisExtent: secondaryHeight,
                         children: [
                           _menuButton(
                             label: l10n.reload.toUpperCase(),
-                            icon: Icons.refresh,
+                            icon: 'reload',
+                            compact: narrow,
                             large: false,
                             onPressed: enabled ? _reload : null,
                           ),
                           _menuButton(
                             label: l10n.account.toUpperCase(),
-                            icon: Icons.person,
+                            icon: 'account',
+                            compact: narrow,
                             large: false,
                             onPressed:
                                 enabled ? _openAccount : null,
                           ),
                           _menuButton(
                             label: l10n.exit.toUpperCase(),
-                            icon: Icons.logout,
+                            icon: 'exit',
+                            compact: narrow,
                             large: false,
                             onPressed: _exit,
                           ),
                         ],
                       ),
 
-                      const SizedBox(height: 35),
+                      SizedBox(height: narrow ? 16 : 35),
 
                       const Divider(color: darkGold),
 
@@ -491,7 +512,7 @@ class _HomePageState extends State<HomePage> {
                           Text(
                             '${l10n.expiry}: ${_expiry(context)}',
                             style: const TextStyle(
-                              color: Colors.white70,
+                              color: Color(0xFFBFB8AA),
                               fontSize: 15,
                             ),
                           ),
@@ -516,6 +537,7 @@ class _HomePageState extends State<HomePage> {
               ),
             );
           },
+        ),
         ),
       ),
     );

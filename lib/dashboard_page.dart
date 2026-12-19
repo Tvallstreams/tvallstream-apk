@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 228 WINDOWS
+// dashboard_page.dart - BUILD 266 WINDOWS GOLD (visual only)
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -195,9 +195,52 @@ class _DState extends State<DashboardPage> {
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
   }
 
-  static const gold = Color(0xFFFFD700);
+  static const gold = Color(0xFFF0C778);
+  static const background = Color(0xFF080808);
+  static const panel = Color(0xFF171717);
+  static const lineGold = Color(0xFFB48B4A);
+  static const focusGold = Color(0xFFFFDF88);
+  static const focusText = Color(0xFFFFE0A0);
+  static const focusedPanel = Color(0xFF24211B);
+  static const mutedText = Color(0xFFBFB8AA);
+  static const selectedPanel = Color(0xFF2A261E);
+  static const selectedBorder = Color(0xFFE8B95D);
+  static bool _focused(Set<WidgetState> states) => states.contains(WidgetState.focused) || states.contains(WidgetState.hovered);
+  static Color _buttonText(Set<WidgetState> states) =>
+      states.contains(WidgetState.disabled) ? mutedText : _focused(states) ? focusText : gold;
+  static final ButtonStyle tvButtonStyle = ButtonStyle(
+    foregroundColor: WidgetStateProperty.resolveWith(_buttonText),
+    iconColor: WidgetStateProperty.resolveWith(_buttonText),
+    backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? focusedPanel : panel),
+    side: WidgetStateProperty.resolveWith((states) => BorderSide(
+      color: states.contains(WidgetState.disabled) ? const Color(0xFF554A36) : _focused(states) ? focusGold : lineGold,
+      width: _focused(states) ? 2.5 : 1,
+    )),
+    shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+    overlayColor: const WidgetStatePropertyAll(Color(0x12F0C778)),
+    surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+  );
+  static ButtonStyle _listButtonStyle(bool selected) => tvButtonStyle.copyWith(
+    alignment: Alignment.centerLeft,
+    backgroundColor: WidgetStateProperty.resolveWith((states) =>
+        _focused(states) ? focusedPanel : selected ? selectedPanel : panel),
+    side: WidgetStateProperty.resolveWith((states) => BorderSide(
+      color: _focused(states) ? focusGold : selected ? selectedBorder : lineGold,
+      width: _focused(states) ? 2.5 : selected ? 1.5 : 1,
+    )),
+  );
+
+  Widget _goldScrollbar(ScrollController controller, Widget child) => ScrollbarTheme(
+    data: const ScrollbarThemeData(
+      thumbColor: WidgetStatePropertyAll(gold),
+      trackColor: WidgetStatePropertyAll(focusedPanel),
+    ),
+    child: Scrollbar(controller: controller, thumbVisibility: true, child: child),
+  );
   @override Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final sidebarWidth = (MediaQuery.sizeOf(context).width * .24)
+        .clamp(112.0, 250.0).toDouble();
     final items = filtered;
     final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
     final current = page.clamp(0, pages - 1).toInt();
@@ -205,7 +248,7 @@ class _DState extends State<DashboardPage> {
     final allLabel = tab == 'live' ? l.allChannels : tab == 'vod' ? l.allMovies : l.allSeries;
     final section = tab == 'live' ? l.liveTv : tab == 'vod' ? l.movies : l.series;
     return PopScope(canPop: false, onPopInvoked: (didPop) { if (!didPop) _returnHome(); }, child: Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
+      backgroundColor: background,
       body: CallbackShortcuts(bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): _returnHome,
         const SingleActivator(LogicalKeyboardKey.goBack): _returnHome,
@@ -214,16 +257,42 @@ class _DState extends State<DashboardPage> {
         const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
       }, child: FocusTraversalGroup(child: Column(children: [
         Padding(padding: const EdgeInsets.all(8), child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          TextButton.icon(autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
-          TextButton.icon(onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
-          SizedBox(width: 240, child: TextField(controller: searchCtrl, decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l.search, isDense: true), onChanged: (v) { setState(() { query = v; page = 0; }); resetScroll(); })),
+          TextButton.icon(style: tvButtonStyle, autofocus: true, onPressed: _returnHome, icon: const Icon(Icons.arrow_back), label: Text(l.home)),
+          TextButton.icon(style: tvButtonStyle, onPressed: loading ? null : () => _loadTab(tab), icon: const Icon(Icons.refresh), label: Text(l.reload)),
+          SizedBox(width: 240, child: TextField(controller: searchCtrl,
+            style: const TextStyle(color: focusText),
+            cursorColor: focusGold,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search, color: gold),
+              hintText: l.search, hintStyle: const TextStyle(color: mutedText),
+              filled: true, fillColor: panel, isDense: true,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: lineGold)),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: focusGold, width: 2)),
+            ), onChanged: (v) { setState(() { query = v; page = 0; }); resetScroll(); })),
           for (final entry in {'live': l.liveTv, 'vod': l.movies, 'series': l.series}.entries)
-            ChoiceChip(label: Text(entry.value), selected: tab == entry.key, onSelected: loading ? null : (_) => _loadTab(entry.key)),
+            ChoiceChip(
+              label: Text(entry.value), selected: tab == entry.key,
+              labelStyle: TextStyle(color: loading ? mutedText : gold),
+              checkmarkColor: gold,
+              color: WidgetStateProperty.resolveWith<Color?>((states) =>
+                _focused(states) ? focusedPanel :
+                  states.contains(WidgetState.selected) ? selectedPanel : panel),
+              side: WidgetStateBorderSide.resolveWith((states) => BorderSide(
+                color: _focused(states) ? focusGold :
+                  states.contains(WidgetState.selected) ? selectedBorder : lineGold,
+                width: _focused(states) ? 2.5 : 1,
+              )),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              onSelected: loading ? null : (_) => _loadTab(entry.key)),
         ])),
         Expanded(child: Row(children: [
-          SizedBox(width: 250, child: ColoredBox(color: const Color(0xFF211D12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(width: sidebarWidth, child: ColoredBox(color: panel, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(padding: const EdgeInsets.all(16), child: Text(l.categories.toUpperCase(), style: const TextStyle(color: gold, fontWeight: FontWeight.bold))),
-            Expanded(child: Scrollbar(controller: categoryCtrl, thumbVisibility: true, child: ListView(controller: categoryCtrl, children: [
+            Expanded(child: _goldScrollbar(categoryCtrl, ListView(controller: categoryCtrl, children: [
               categoryTile('favorites', l.favorites, icon: Icons.star), categoryTile('all', allLabel),
               for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
             ]))),
@@ -231,16 +300,28 @@ class _DState extends State<DashboardPage> {
           Expanded(child: Column(children: [
             Padding(padding: const EdgeInsets.all(10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(l.error, style: const TextStyle(color: Colors.orangeAccent))),
-            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(onPressed: () => _loadTab(tab), child: Text(l.retry))])) : Scrollbar(controller: scrollCtrl, thumbVisibility: true, child: GridView.builder(
+            Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error), if (loadError.isNotEmpty) TextButton(style: tvButtonStyle, onPressed: () => _loadTab(tab), child: Text(l.retry))])) : _goldScrollbar(scrollCtrl, GridView.builder(
               controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: visible.length,
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: tab == 'live' ? 160 : 235, crossAxisSpacing: 10, mainAxisSpacing: 10),
               itemBuilder: (context, i) {
                 final item = visible[i];
                 final image = (item['stream_icon'] ?? item['cover'] ?? '').toString();
                 final name = (item['name'] ?? '').toString();
-                return Card(color: const Color(0xFF1E1E1E), child: Column(children: [
+                return Card(color: panel, elevation: 0,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: const BorderSide(color: lineGold)),
+                  child: Column(children: [
                   Align(alignment: Alignment.topRight, child: IconButton(tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border, color: gold))),
-                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(onPressed: () => _open(item), style: ButtonStyle(foregroundColor: WidgetStatePropertyAll(gold), backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) ? const Color(0xFF665522) : Colors.transparent)), child: Column(children: [
+                  Expanded(child: SizedBox(width: double.infinity, child: TextButton(onPressed: () => _open(item), style: tvButtonStyle.copyWith(
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => _focused(states) ? focusedPanel : Colors.transparent),
+                    side: WidgetStateProperty.resolveWith(
+                      (states) => BorderSide(
+                        color: _focused(states) ? focusGold : Colors.transparent,
+                        width: _focused(states) ? 2 : 0)),
+                  ), child: Column(children: [
                     Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
                     Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                   ])))),
@@ -248,17 +329,28 @@ class _DState extends State<DashboardPage> {
               },
             ))),
             Padding(padding: const EdgeInsets.all(8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              OutlinedButton(onPressed: current > 0 ? () { setState(() => page = current - 1); resetScroll(); } : null, child: Text(l.previous)),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('${current + 1} / $pages')),
-              OutlinedButton(onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
+              OutlinedButton(style: tvButtonStyle, onPressed: current > 0 ? () { setState(() => page = current - 1); resetScroll(); } : null, child: Text(l.previous)),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('${current + 1} / $pages', style: const TextStyle(color: mutedText))),
+              OutlinedButton(style: tvButtonStyle, onPressed: current + 1 < pages ? () { setState(() => page = current + 1); resetScroll(); } : null, child: Text(l.next)),
             ])),
           ])),
         ])),
       ]))))));
   }
-  Widget categoryTile(String id, String label, {IconData? icon}) => ListTile(
-    selected: selCat == id, selectedTileColor: const Color(0xFF665522), selectedColor: gold,
-    leading: icon == null ? null : Icon(icon, color: gold), title: Text(label), onTap: () => selectCategory(id),
+  Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+    child: TextButton(
+      style: _listButtonStyle(selCat == id).copyWith(
+        minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+      ),
+      onPressed: () => selectCategory(id),
+      child: Row(children: [
+        if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
+        Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
+        if (selCat == id) ...[const SizedBox(width: 6), const Icon(Icons.check, size: 18)],
+      ]),
+    ),
   );
 }
 
@@ -299,19 +391,19 @@ class _SState extends State<SeriesPage>{
   }
   @override Widget build(BuildContext context){
     final l = AppLocalizations.of(context);
-    return Scaffold(backgroundColor: const Color(0xFF0A0A0A), appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, style: const TextStyle(color: Colors.white, fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed:()=> Navigator.pop(context))),
-      body: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
+    return Scaffold(backgroundColor: const Color(0xFF080808), appBar: AppBar(backgroundColor: const Color(0xFF080808), title: Text(widget.title, style: const TextStyle(color: Color(0xFFF0C778), fontSize:14)), leading: IconButton(icon: const Icon(Icons.arrow_back, color: Color(0xFFF0C778)), onPressed:()=> Navigator.pop(context))),
+      body: loading? const Center(child: CircularProgressIndicator(color: Color(0xFFF0C778)))
       : err.isNotEmpty? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children:[ Text(l.error, style: const TextStyle(color: Colors.red)), const SizedBox(height:12), ElevatedButton(onPressed:()=> Navigator.pop(context), child: Text(l.back)) ]))
       : episodes.isEmpty? const Center(child: Text('0', style: TextStyle(color: Colors.white)))
       : Focus(focusNode: focusNode, autofocus:true, onKeyEvent:_onKey, child: Column(children:[
-          Container(color: const Color(0xFF1A1A1A), padding: const EdgeInsets.all(10), child: Row(children:[ Text('${focusIdx+1} / ${episodes.length}', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold))])),
+          Container(color: const Color(0xFF171717), padding: const EdgeInsets.all(10), child: Row(children:[ Text('${focusIdx+1} / ${episodes.length}', style: const TextStyle(color: Color(0xFFF0C778), fontWeight: FontWeight.bold))])),
           Expanded(child: ListView.builder(controller: scrollCtrl, padding: const EdgeInsets.all(12), itemCount: episodes.length, itemBuilder:(ctx,i){
             final ep = episodes[i]; final ext = (ep['container_extension'] ?? 'mkv').toString(); final focused = i==focusIdx;
-            return InkWell(onTap:(){ setState(()=> focusIdx=i); _openEpisode(ep); }, child: Container(margin: const EdgeInsets.only(bottom:8), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: focused? const Color(0xFF3A3A00): const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFFFD700): Colors.white12, width: focused?3:1)), child: Row(children:[
-              Container(width:48, height:48, decoration: BoxDecoration(color: focused? const Color(0xFFFFD700): Colors.grey[800], borderRadius: BorderRadius.circular(24)), child: Center(child: Text('${ep['episode_num']}', style: TextStyle(color: focused? Colors.black: Colors.white, fontWeight: FontWeight.bold, fontSize:16)))),
+            return InkWell(onTap:(){ setState(()=> focusIdx=i); _openEpisode(ep); }, child: Container(margin: const EdgeInsets.only(bottom:8), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: focused? const Color(0xFF24211B): const Color(0xFF171717), borderRadius: BorderRadius.circular(8), border: Border.all(color: focused? const Color(0xFFF0C778): const Color(0xFFB48B4A), width: focused?3:1)), child: Row(children:[
+              Container(width:48, height:48, decoration: BoxDecoration(color: focused? const Color(0xFFF0C778): const Color(0xFF24211B), borderRadius: BorderRadius.circular(24)), child: Center(child: Text('${ep['episode_num']}', style: TextStyle(color: focused? Colors.black: Colors.white, fontWeight: FontWeight.bold, fontSize:16)))),
               const SizedBox(width:12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text('T${ep['season']} E${ep['episode_num']} - ${ep['title'] ?? '${ep['episode_num']}'}', style: TextStyle(color: focused? const Color(0xFFFFD700): Colors.white, fontWeight: FontWeight.bold)), Text('S${ep['season']} | $ext', style: const TextStyle(color: Colors.grey, fontSize:11))])),
-              const Icon(Icons.play_circle, color: Color(0xFFFFD700), size:32),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[ Text('T${ep['season']} E${ep['episode_num']} - ${ep['title'] ?? '${ep['episode_num']}'}', style: TextStyle(color: focused? const Color(0xFFFFDF88): const Color(0xFFF0C778), fontWeight: FontWeight.bold)), Text('S${ep['season']} | $ext', style: const TextStyle(color: Color(0xFFBFB8AA), fontSize:11))])),
+              const Icon(Icons.play_circle, color: Color(0xFFF0C778), size:32),
             ])));
           })),
         ])),

@@ -1,11 +1,11 @@
 
-name: Build TVAllstream Windows 233
+name: Build TVAllstream Windows 266 GOLD TEST 01
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - build-233-windows
+      - build-266-windows-gold-design
     paths:
       - '.github/workflows/build_windows.yml'
 
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-233-windows'
+    if: github.ref == 'refs/heads/build-266-windows-gold-design'
     runs-on: windows-2022
     timeout-minutes: 45
 
@@ -40,7 +40,7 @@ jobs:
         run: flutter gen-l10n
 
       - name: Check Dart code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/language_controller.dart lib/language_selector.dart lib/l10n
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/player_page.dart lib/dashboard_page.dart lib/welcome_page.dart lib/secure_session_storage.dart lib/device_identity.dart lib/home_page.dart lib/account_page.dart lib/samsung_menu_icons.dart lib/language_controller.dart lib/language_selector.dart lib/l10n
 
       - name: Prepare original Windows icon
         shell: pwsh
@@ -112,7 +112,7 @@ jobs:
 
           @'
           #define MyAppName "TVAllstream"
-          #define MyAppVersion "233.0"
+          #define MyAppVersion "266.0"
           #define MyAppPublisher "TVAllstream"
           #define MyAppExeName "tvallstream.exe"
 
@@ -205,7 +205,7 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-Windows-BUILD-233-SETUP-TEST-01
+          name: TVAllstream-Windows-BUILD-266-SETUP-TEST-01
           path: dist/TVAllstream-Setup.exe
           if-no-files-found: error
           retention-days: 7
