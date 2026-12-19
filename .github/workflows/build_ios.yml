@@ -1,9 +1,9 @@
-name: Build TVAllstream iOS 259 TEST 01 - Channel Zapping
+name: Build TVAllstream iOS 265 TEST 01 - Gold Design
 on:
   workflow_dispatch:
   push:
     branches:
-      - build-259-ios-zapping
+      - build-265-ios-gold-design
     paths:
       - '.github/workflows/build_ios.yml'
 
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-259-ios-zapping'
+    if: github.ref == 'refs/heads/build-265-ios-gold-design'
     runs-on: macos-15-intel
     environment: ios-signing-new
     timeout-minutes: 45
@@ -327,12 +327,12 @@ jobs:
           mkdir -p "$profile_dir"
           cp "$profile" "$profile_dir/$(cat "$signing_dir/uuid").mobileprovision"
           rm -f "$cert" "$profile"
-      - name: Build signed iOS 259 TEST 01
+      - name: Build signed iOS 265 TEST 01
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_PUBLISHABLE_KEY"
-          flutter build ipa --release --build-name=1.0.259 --build-number=259 --no-tree-shake-icons --export-options-plist="$RUNNER_TEMP/tvallstream-signing/ExportOptions.plist" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build ipa --release --build-name=1.0.265 --build-number=265 --no-tree-shake-icons --export-options-plist="$RUNNER_TEMP/tvallstream-signing/ExportOptions.plist" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - name: Verify signed IPA
         run: |
           set -euo pipefail
@@ -347,8 +347,8 @@ jobs:
           test "${#apps[@]}" -eq 1
           app="${apps[0]}"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "com.tvallstream.ios"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "259"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "1.0.259"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "265"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "1.0.265"
           python3 - "$app/Info.plist" <<'PYCODE'
           import plistlib
           import sys
@@ -382,9 +382,9 @@ jobs:
           print('Embedded profile verified')
           PY
           mkdir -p "$RUNNER_TEMP/tvallstream-deliverable"
-          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-259-iOS-TEST01.ipa"
+          cp "$ipa" "$RUNNER_TEMP/tvallstream-deliverable/TVAllstream-BUILD-265-iOS-TEST01.ipa"
           du -h "$ipa"
-          echo "TVAllstream iOS BUILD 259 TEST 01 signed IPA verified"
+          echo "TVAllstream iOS BUILD 265 TEST 01 signed IPA verified"
           rm -rf "$verify_dir"
       - name: Clean signing assets
         if: always()
@@ -398,8 +398,8 @@ jobs:
       - name: Upload signed IPA
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: TVAllstream-BUILD-259-iOS-TEST01
-          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-259-iOS-TEST01.ipa
+          name: TVAllstream-BUILD-265-iOS-TEST01
+          path: ${{ runner.temp }}/tvallstream-deliverable/TVAllstream-BUILD-265-iOS-TEST01.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1

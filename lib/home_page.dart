@@ -1,4 +1,4 @@
-// home_page.dart - BUILD 245 ANDROID
+// home_page.dart - BUILD 263 ANDROID GOLD DESIGN TEST
 // Pagina principal TVAllstream.
 
 import 'dart:async';
@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'settings_page.dart';
+import 'samsung_menu_icons.dart';
 import 'l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -52,9 +53,13 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
-  static const gold = Color(0xFFFFD700);
-  static const darkGold = Color(0xFF92752D);
-  static const background = Color(0xFF0A0A0A);
+  static const gold = Color(0xFFF0C778);
+  static const darkGold = Color(0xFFB48B4A);
+  static const background = Color(0xFF080808);
+  static const focusGold = Color(0xFFFFDF88);
+  static const focusText = Color(0xFFFFE0A0);
+  static const panel = Color(0xFF171717);
+  static const focusedPanel = Color(0xFF24211B);
 
   Timer? _clockTimer;
   Timer? _licenseTimer;
@@ -152,7 +157,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   String _settingsLabel(BuildContext context) => switch (
       Localizations.localeOf(context).languageCode) {
-    'pt' => 'CONFIGURAÇÕES',
+    'pt' => Localizations.localeOf(context).countryCode == 'BR'
+        ? 'CONFIGURAÇÕES' : 'DEFINIÇÕES',
     'es' => 'CONFIGURACIÓN',
     'fr' => 'PARAMÈTRES',
     'de' => 'EINSTELLUNGEN',
@@ -308,7 +314,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         builder: (dialogContext) {
           final l10n = AppLocalizations.of(dialogContext);
           return AlertDialog(
-            backgroundColor: const Color(0xFF1A1A1A),
+            backgroundColor: panel,
             title: Text(
               l10n.exitConfirm,
               style: const TextStyle(color: gold),
@@ -346,98 +352,84 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _menuButton({
     required String label,
-    required IconData icon,
+    required String icon,
     required VoidCallback? onPressed,
     required bool large,
     bool autofocus = false,
     required bool compact,
   }) {
+    bool highlighted(Set<WidgetState> states) =>
+        !states.contains(WidgetState.disabled) &&
+        (states.contains(WidgetState.focused) ||
+         states.contains(WidgetState.hovered));
+
+    Widget image(double size) => Builder(
+      builder: (context) => Image.memory(
+        SamsungMenuIcons.bytes(icon),
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        color: DefaultTextStyle.of(context).style.color ?? gold,
+        colorBlendMode: BlendMode.srcIn,
+        excludeFromSemantics: true,
+      ),
+    );
+
     return SizedBox(
       height: double.infinity,
       child: ElevatedButton(
         autofocus: autofocus,
         onPressed: onPressed,
         style: ButtonStyle(
-          elevation: const WidgetStatePropertyAll(0),
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: compact ? 6 : 16, vertical: 4)),
-          foregroundColor:
-              WidgetStateProperty.resolveWith<Color>((states) {
-                if (states.contains(WidgetState.disabled)) return Colors.grey;
-                return states.contains(WidgetState.focused) || states.contains(WidgetState.hovered)
-                    ? Colors.black : gold;
-              }),
-          backgroundColor:
-              WidgetStateProperty.resolveWith<Color>(
-            (states) {
-              if (states.contains(WidgetState.disabled)) {
-                return const Color(0xFF181818);
-              }
-
-              if (states.contains(WidgetState.focused) ||
-                  states.contains(WidgetState.hovered)) {
-                return gold;
-              }
-
-              return const Color(0xFF25200F);
-            },
-          ),
-          side: WidgetStateProperty.resolveWith<BorderSide>(
-            (states) {
-              final selected =
-                  states.contains(WidgetState.focused) ||
-                  states.contains(WidgetState.hovered);
-
-              return BorderSide(
-                color: selected ? Colors.white : darkGold,
-                width: selected ? 2.5 : 1,
-              );
-            },
-          ),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-            ),
-          ),
+          elevation: WidgetStateProperty.resolveWith<double>(
+            (states) => highlighted(states) ? 7 : 0),
+          shadowColor: const WidgetStatePropertyAll(Color(0xA6FFC743)),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(
+            horizontal: compact ? 6 : 16, vertical: 4)),
+          foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) return const Color(0xFF94908A);
+            return highlighted(states) ? focusText : gold;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) return const Color(0xFF141414);
+            return highlighted(states) ? focusedPanel : panel;
+          }),
+          overlayColor: const WidgetStatePropertyAll(Color(0x12F0C778)),
+          side: WidgetStateProperty.resolveWith<BorderSide>((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return const BorderSide(color: Color(0xFF554A36));
+            }
+            return BorderSide(
+              color: highlighted(states) ? focusGold : darkGold,
+              width: highlighted(states) ? 3 : 1.4,
+            );
+          }),
+          shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 10 : 14),
+          )),
         ),
-        child: large
-            ? Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: compact ? 36 : 70,
-                  ),
-                  SizedBox(height: compact ? 6 : 18),
-                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: compact ? 15 : 25,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ))),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: compact ? 20 : 30,
-                  ),
-                  SizedBox(width: compact ? 4 : 10),
-                  Flexible(
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: compact ? 12 : 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        child: LayoutBuilder(builder: (context, size) {
+          final iconSize = large
+              ? (size.maxHeight * .50).clamp(32.0, 132.0).toDouble()
+              : (size.maxHeight * .52).clamp(18.0, 48.0).toDouble();
+          final labelSize = large
+              ? (size.maxHeight * .15).clamp(13.0, 32.0).toDouble()
+              : (size.maxHeight * .27).clamp(11.0, 20.0).toDouble();
+          final text = Text(label, maxLines: 1, textAlign: TextAlign.center,
+            style: TextStyle(fontSize: labelSize, fontWeight: FontWeight.bold));
+          return large
+              ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  image(iconSize),
+                  SizedBox(height: compact ? 4 : 12),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: text)),
+                ])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  image(iconSize.clamp(0.0, size.maxWidth * .32).toDouble()),
+                  SizedBox(width: compact ? 4 : 8),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: text)),
+                ]);
+        }),
       ),
     );
   }
@@ -475,7 +467,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         },
         child: Scaffold(
       backgroundColor: background,
-      body: SafeArea(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -.2), radius: .85,
+            colors: [Color(0xFF171717), Color(0xFF0B0B0B), Color(0xFF070707)],
+            stops: [0, .62, 1],
+          ),
+        ),
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final narrow = constraints.maxWidth < 850 || constraints.maxHeight < 550;
@@ -483,8 +483,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             final landscape = constraints.maxWidth > constraints.maxHeight && columns == 3;
             final margin = landscape ? (constraints.maxWidth * 0.035).clamp(16.0, 48.0).toDouble() : (narrow ? 10.0 : 40.0);
             final usableHeight = constraints.maxHeight - margin * 2;
-            final mainHeight = landscape ? (usableHeight * 0.38).clamp(108.0, 360.0).toDouble() : (narrow ? 108.0 : 190.0);
-            final secondaryHeight = landscape ? (usableHeight * 0.19).clamp(52.0, 150.0).toDouble() : (narrow ? 52.0 : 78.0);
+            final mainHeight = landscape ? (usableHeight * 0.40).clamp(108.0, 360.0).toDouble() : (narrow ? 108.0 : 190.0);
+            final secondaryHeight = landscape ? (usableHeight * 0.135).clamp(52.0, 120.0).toDouble() : (narrow ? 52.0 : 78.0);
 
             return SingleChildScrollView(
               padding: EdgeInsets.all(margin),
@@ -505,11 +505,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         spacing: 20,
                         runSpacing: 12,
                         children: [
-                          Image.asset(
-                            'assets/images/logo.png',
-                            width: narrow ? 52 : 115,
-                            height: narrow ? 52 : 115,
-                            fit: BoxFit.contain,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset(
+                                'assets/images/logo.png',
+                                width: narrow ? 44 : 70,
+                                height: narrow ? 44 : 70,
+                                fit: BoxFit.contain,
+                              ),
+                              SizedBox(width: narrow ? 10 : 16),
+                              Flexible(child: Text('TVAllstream',
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: gold,
+                                  fontSize: narrow ? 25 : 38,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              )),
+                            ],
                           ),
                           Wrap(
                             spacing: 16,
@@ -537,7 +551,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         children: [
                           _menuButton(
                             label: l10n.liveTv.toUpperCase(),
-                            icon: Icons.live_tv,
+                            icon: 'live',
                             large: true,
                              compact: narrow,
                             autofocus: enabled,
@@ -547,7 +561,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                           _menuButton(
                             label: l10n.movies.toUpperCase(),
-                            icon: Icons.movie_outlined,
+                            icon: 'movies',
                             large: true,
                              compact: narrow,
                             onPressed: enabled
@@ -556,7 +570,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                           _menuButton(
                             label: l10n.series.toUpperCase(),
-                            icon: Icons.video_library_outlined,
+                            icon: 'series',
                             large: true,
                              compact: narrow,
                             onPressed: enabled
@@ -580,14 +594,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
                           _menuButton(
                             label: l10n.reload.toUpperCase(),
-                            icon: Icons.refresh,
+                            icon: 'reload',
                             large: false,
                             compact: narrow,
                             onPressed: enabled ? _reload : null,
                           ),
                           _menuButton(
                             label: l10n.account.toUpperCase(),
-                            icon: Icons.person,
+                            icon: 'account',
                             large: false,
                              compact: narrow,
                             onPressed:
@@ -595,7 +609,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                           _menuButton(
                             label: _settingsLabel(context),
-                            icon: Icons.settings,
+                            icon: 'settings',
                             large: false,
                             compact: narrow,
                             onPressed: !_opening && !_checking && !_leaving && !_reloading
@@ -603,7 +617,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                           _menuButton(
                             label: l10n.exit.toUpperCase(),
-                            icon: Icons.logout,
+                            icon: 'exit',
                             large: false,
                              compact: narrow,
                             onPressed: _reloading ? null : _exit,
@@ -614,7 +628,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       SizedBox(height: narrow ? 8 : 35),
 
                       if (_reloading) _reloadProgress(l10n),
-                      const Divider(color: darkGold),
+                      const Divider(color: Color(0xFFB38B47)),
 
                       const SizedBox(height: 12),
 
@@ -626,7 +640,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           Text(
                             '${l10n.expiry}: ${_expiry(context)}',
                             style: const TextStyle(
-                              color: Colors.white70,
+                              color: Color(0xFFBFB8AA),
                               fontSize: 15,
                             ),
                           ),
@@ -654,6 +668,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             );
           },
         ),
+      ),
       ),
         ),
       ),
