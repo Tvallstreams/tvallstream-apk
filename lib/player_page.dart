@@ -23,6 +23,7 @@ class PlayerPage extends StatefulWidget {
   final int initialChannelIndex;
   final LiveChannel Function(int)? channelAt;
   final void Function(int)? onLiveChannelReady;
+  final bool Function()? isAuthorized;
 
   const PlayerPage({
     super.key,
@@ -34,6 +35,7 @@ class PlayerPage extends StatefulWidget {
     this.initialChannelIndex = 0,
     this.channelAt,
     this.onLiveChannelReady,
+    this.isAuthorized,
   });
 
   @override
@@ -146,7 +148,22 @@ class _PState extends State<PlayerPage> {
   final Stopwatch _progressClock = Stopwatch()..start();
   final Stopwatch _stableClock = Stopwatch();
 
+  bool get _playbackAuthorized {
+    try {
+      return widget.isAuthorized?.call() ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _watchPlayback() {
+    if (!mounted || _leaving) return;
+
+    if (!_playbackAuthorized) {
+      unawaited(_leave());
+      return;
+    }
+
     if (!mounted || _leaving || loading || _dialogOpen || _zapping ||
         _userPaused || _completed ||
         ModalRoute.of(context)?.isCurrent != true) return;
@@ -257,6 +274,12 @@ class _PState extends State<PlayerPage> {
   }
 
   Future<void> _start({bool zapping = false, bool recovery = false}) async {
+    if (!mounted || _leaving) return;
+
+    if (!_playbackAuthorized) {
+      await _leave();
+      return;
+    }
     if (!mounted || _leaving) return;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;

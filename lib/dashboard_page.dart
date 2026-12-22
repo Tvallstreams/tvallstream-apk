@@ -21,17 +21,27 @@ import 'welcome_page.dart';
 import 'stream_settings.dart';
 import 'parental_control.dart';
 import 'pin_dialog.dart';
+import 'subscription_identity.dart';
+import 'active_subscription.dart';
+import 'active_subscription_service.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
   final String initialSection;
   final bool fromHome;
   final String? startupChannelId;
-  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false, this.startupChannelId});
+  final int? subscriptionId;
+  final String? subscriptionRevision;
+  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false, this.startupChannelId, this.subscriptionId, this.subscriptionRevision});
   @override State<DashboardPage> createState()=> _DState();
 }
 
 class _DState extends State<DashboardPage> {
+  SubscriptionIdentity get _identity => SubscriptionIdentity(
+    uid: _sessionUid ?? '',
+    mac: widget.mac,
+    subscriptionId: widget.subscriptionId,
+  );
   late final Media3LiveController _live = Media3LiveController(
     isAuthorized: () => mounted && !_leaving && _authorized &&
         !_licenseUnavailable && _dateValid && tab == 'live' &&
@@ -39,14 +49,17 @@ class _DState extends State<DashboardPage> {
     onChannelReady: (channel) {
       final id = _selectedLiveId;
       if (id != null && mounted && !_leaving) {
-        unawaited(_saveLastLive('last_live_v1_${_sessionUid}_${widget.mac}', id));
+        unawaited(_saveLastLive(_identity.lastLiveKey, id));
         _recordRecent(id);
       }
     },
   );
   final List<String> _recentIds = [];
   Future<void> _recentWrites = Future<void>.value();
-  String get _recentKey => 'recent_live_v1_${_sessionUid}_${widget.mac}_${Uri.encodeComponent(widget.dnsUrl)}_${Uri.encodeComponent(widget.username)}';
+  String get _recentKey => _identity.recentKey(
+    dnsUrl: widget.dnsUrl,
+    username: widget.username,
+  );
 
   Future<void> _loadRecents() async {
     final uid = _sessionUid;
@@ -224,7 +237,8 @@ class _DState extends State<DashboardPage> {
       }
       if (!_catchupAuthorized || ModalRoute.of(context)?.isCurrent != true) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlayerPage(
-        title: programme.title, url: uri.toString(), urlAlt: alt?.toString(), type: 'vod')));
+        title: programme.title, url: uri.toString(), urlAlt: alt?.toString(), type: 'vod',
+        isAuthorized: () => _catchupAuthorized)));
       // Resume only after the archive player has completed its shutdown.
       // The PlayerPage shutdown contract must be updated before testing.
       if (_catchupAuthorized && ModalRoute.of(context)?.isCurrent == true) {
@@ -422,7 +436,7 @@ class _DState extends State<DashboardPage> {
   DateTime _lastBack = DateTime.fromMillisecondsSinceEpoch(0);
   final categoryCtrl = ScrollController();
   final Set<String> favorites = {};
-  String get favoriteStorage => 'favorites_v1_${Supabase.instance.client.auth.currentUser?.id}_${widget.mac}';
+  String get favoriteStorage => _identity.favoritesKey;
   String itemKey(dynamic item) => '$tab:${item['stream_id'] ?? item['series_id'] ?? item['id']}';
   Future<void> loadFavorites() async {
     try {
@@ -516,6 +530,24 @@ class _DState extends State<DashboardPage> {
     } catch (_) { /* Local preferences unavailable. */ }
   }
 
+  Future<ActiveSubscriptionStatus> _checkAdditionalLicense(
+    String uid,
+  ) async {
+    final subscription = ActiveSubscription(
+      uid: uid,
+      mac: widget.mac,
+      subscriptionId: widget.subscriptionId,
+      dnsUrl: widget.dnsUrl,
+      username: widget.username,
+      password: widget.password,
+      expireDate: widget.expireDate,
+      revision: widget.subscriptionRevision,
+    );
+
+    return const ActiveSubscriptionService()
+        .check(subscription);
+  }
+
   Future<void> _checkLicense() async {
     if(_checking || _leaving || !mounted) return;
     _checking = true;
@@ -523,6 +555,30 @@ class _DState extends State<DashboardPage> {
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
       if(uid == null || uid != _sessionUid || !_dateValid) { _goBack(); return; }
+      if (widget.subscriptionId != null) {
+        final status = await _checkAdditionalLicense(uid);
+
+        if (!mounted || _leaving) return;
+
+        if (client.auth.currentUser?.id != uid) {
+          _goBack();
+          return;
+        }
+
+        if (status == ActiveSubscriptionStatus.unavailable) {
+          setState(() {
+            _authorized = false;
+            _licenseUnavailable = true;
+          });
+          await _live.stop();
+          return;
+        }
+
+        if (status != ActiveSubscriptionStatus.active) {
+          _goBack();
+          return;
+        }
+      } else {
       final row = await client.from('mac_users')
           .select('mac_address,dns_url,username,password,expire_date')
           .eq('auth_user_id', uid).maybeSingle()
@@ -534,6 +590,8 @@ class _DState extends State<DashboardPage> {
           row['password'] != widget.password || row['expire_date'] != widget.expireDate) {
         _goBack();
         return;
+      }
+
       }
       final recovering = _licenseUnavailable;
       _licenseAge..reset()..start();
@@ -587,7 +645,7 @@ class _DState extends State<DashboardPage> {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null || uid != _sessionUid || !_dateValid) return;
     final cache = ContentCache.instance;
-    cache.configure(identity: '$uid:${widget.mac}', dns: widget.dnsUrl,
+    cache.configure(identity: _identity.cacheIdentity, dns: widget.dnsUrl,
         username: widget.username, password: widget.password);
     final snapshot = !background && !force ? cache.get(t) : null;
     if (snapshot != null &&
@@ -813,6 +871,7 @@ class _DState extends State<DashboardPage> {
                   builder: (_) => PlayerPage(
                     title: (movie['name'] ?? 'Filme').toString(),
                     url: _urlVod(movie),
+                    isAuthorized: movieAuthorized,
                     type: 'vod',
                   ),
                 ),
@@ -884,13 +943,40 @@ class _DState extends State<DashboardPage> {
   }
 
   Future<void> _goBack() async {
-    if(!mounted || _leaving) return;
+    if (!mounted || _leaving) return;
+
+    final canResume =
+        tab == 'live' &&
+        _selectedLiveId != null &&
+        _sessionUid != null &&
+        Supabase.instance.client.auth.currentUser?.id ==
+            _sessionUid;
+
+    final resumeIdentity =
+        canResume ? _identity.cacheIdentity : null;
+
+    final resumeChannelId =
+        canResume ? _selectedLiveId : null;
+
     ContentCache.instance.clear();
     _leaving = true;
     _authorized = false;
     _licenseTimer?.cancel();
+
     await _live.stop();
-    if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=> const WelcomePage()), (_) => false);
+
+    if (!mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => WelcomePage(
+          resumeIdentity: resumeIdentity,
+          resumeChannelId: resumeChannelId,
+          resumeDnsUrl: widget.dnsUrl,
+        ),
+      ),
+      (_) => false,
+    );
   }
 
   static const gold = Color(0xFFFFD700);

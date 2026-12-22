@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'package:intl/intl.dart';
 import 'content_cache.dart';
+import 'active_subscription.dart';
+import 'active_subscription_service.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
@@ -20,6 +22,7 @@ class HomePage extends StatefulWidget {
   final String username;
   final String password;
   final String expireDate;
+  final ActiveSubscription? activeSubscription;
 
   final Future<void> Function(
     BuildContext context,
@@ -46,6 +49,7 @@ class HomePage extends StatefulWidget {
     required this.onOpenAccount,
     required this.onLicenseInvalid,
     this.autoOpenLive = false,
+    this.activeSubscription,
   });
 
   @override
@@ -76,23 +80,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final _progress = <String, ContentRefreshStatus>{};
   final _cache = ContentCache.instance;
 
-  bool get _dateValid {
-    final date = DateTime.tryParse(widget.expireDate);
-    final now = DateTime.now();
-    return date != null && !DateTime(date.year, date.month, date.day)
-        .isBefore(DateTime(now.year, now.month, now.day));
-  }
+  ActiveSubscription get _activeSubscription =>
+      widget.activeSubscription ??
+      ActiveSubscription(
+        uid: widget.deviceId,
+        mac: widget.mac,
+        dnsUrl: widget.dnsUrl,
+        username: widget.username,
+        password: widget.password,
+        expireDate: widget.expireDate,
+      );
+
+
 
   bool get _reloadAuthorized => mounted && !_leaving && _authorized &&
-      _dateValid && Supabase.instance.client.auth.currentUser?.id == widget.deviceId;
+      _activeSubscription.dateValid && Supabase.instance.client.auth.currentUser?.id == widget.deviceId;
 
   Future<void> _reload() async {
     if (_reloading || _opening || _checking || _leaving) return;
     setState(() { _reloading = true; _progress.clear(); });
     try {
       if (!await _checkLicense() || !_reloadAuthorized) return;
-      _cache.configure(identity: '${widget.deviceId}:${widget.mac}',
-          dns: widget.dnsUrl, username: widget.username, password: widget.password);
+      final active = _activeSubscription;
+
+      _cache.configure(
+        identity: active.identity.cacheIdentity,
+        dns: active.dnsUrl,
+        username: active.username,
+        password: active.password,
+      );
       final success = await _cache.refreshAll(
         authorized: () => _reloadAuthorized,
         onProgress: (section, status) {
@@ -142,7 +158,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     _licenseTimer = Timer.periodic(
       const Duration(seconds: 60),
-      (_) => _checkLicense(),
+      (_) {
+        if (!mounted || _leaving || _opening) return;
+
+        if (ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+
+        _checkLicense();
+      },
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -177,8 +201,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   String _expiry(BuildContext context) {
-    final date = DateTime.tryParse(widget.expireDate);
-    return date == null ? widget.expireDate :
+    final date = DateTime.tryParse(_activeSubscription.expireDate);
+    return date == null ? _activeSubscription.expireDate :
         DateFormat('dd/MM/yyyy').format(date);
   }
 
@@ -205,7 +229,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
 
-      if (uid == null || uid != widget.deviceId || !_dateValid) {
+      if (uid == null || uid != widget.deviceId || !_activeSubscription.dateValid) {
         _invalidateLicense();
         return false;
       }
@@ -228,12 +252,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
       if (row == null ||
           row['mac_address'] != widget.mac ||
-          row['dns_url'] != widget.dnsUrl ||
-          row['username'] != widget.username ||
-          row['password'] != widget.password ||
-          row['expire_date'] != widget.expireDate) {
+          (_activeSubscription.isPrimary &&
+              (row['dns_url'] != widget.dnsUrl ||
+               row['username'] != widget.username ||
+               row['password'] != widget.password ||
+               row['expire_date'] != widget.expireDate))) {
         _invalidateLicense();
         return false;
+      }
+
+      final active = _activeSubscription;
+
+      if (!active.isPrimary) {
+        final status =
+            await const ActiveSubscriptionService()
+                .check(active);
+
+        if (!mounted || _leaving) return false;
+
+        if (client.auth.currentUser?.id != uid) {
+          _invalidateLicense();
+          return false;
+        }
+
+        if (status == ActiveSubscriptionStatus.unavailable) {
+          _cache.clear();
+
+          setState(() {
+            _authorized = false;
+            _connectionFailed = true;
+          });
+
+          return false;
+        }
+
+        if (status != ActiveSubscriptionStatus.active) {
+          _invalidateLicense();
+          return false;
+        }
       }
 
       setState(() { _authorized = true; _connectionFailed = false; });
@@ -294,9 +350,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     setState(() => _opening = true);
     try {
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => const SettingsPage(),
-      ));
+      final changed =
+          await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => const SettingsPage(),
+        ),
+      );
+
+      if (!mounted || _leaving) return;
+
+      if (changed == true) {
+        _leaving = true;
+        _authorized = false;
+        _cache.clear();
+        widget.onLicenseInvalid();
+        return;
+      }
     } finally {
       if (mounted && !_leaving) {
         setState(() => _opening = false);

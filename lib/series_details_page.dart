@@ -669,6 +669,7 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
             title: '$_title - T$season E$epNumber',
             url: url,
             type: 'series',
+            isAuthorized: widget.isAuthorized,
           ),
         ),
       );
