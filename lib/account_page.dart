@@ -29,7 +29,29 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> {
-  static const gold = Color(0xFFFFD700);
+  static const gold = Color(0xFFF0C778);
+  static const background = Color(0xFF080808);
+  static const panel = Color(0xFF171717);
+  static const lineGold = Color(0xFFB48B4A);
+  static const focusGold = Color(0xFFFFDF88);
+  static const focusText = Color(0xFFFFE0A0);
+  static const focusedPanel = Color(0xFF24211B);
+  static const mutedText = Color(0xFFBFB8AA);
+  static bool _focused(Set<WidgetState> states) => states.contains(WidgetState.focused);
+  static Color _buttonText(Set<WidgetState> states) =>
+      states.contains(WidgetState.disabled) ? mutedText : _focused(states) ? focusText : gold;
+  static final ButtonStyle tvButtonStyle = ButtonStyle(
+    foregroundColor: WidgetStateProperty.resolveWith(_buttonText),
+    iconColor: WidgetStateProperty.resolveWith(_buttonText),
+    backgroundColor: WidgetStateProperty.resolveWith((states) => _focused(states) ? focusedPanel : panel),
+    side: WidgetStateProperty.resolveWith((states) => BorderSide(
+      color: states.contains(WidgetState.disabled) ? const Color(0xFF554A36) : _focused(states) ? focusGold : lineGold,
+      width: _focused(states) ? 2.5 : 1,
+    )),
+    shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+    overlayColor: const WidgetStatePropertyAll(Color(0x12F0C778)),
+    surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+  );
 
   SubscriptionState? _state;
   ProviderSubscriptionState? _provider;
@@ -221,7 +243,7 @@ class _AccountPageState extends State<AccountPage> {
       },
 
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A0A0A),
+        backgroundColor: background,
 
         body: SafeArea(
           child: LayoutBuilder(
@@ -272,12 +294,12 @@ class _AccountPageState extends State<AccountPage> {
                               t.home.toUpperCase(),
                             ),
 
-                            style: TextButton.styleFrom(
-                              foregroundColor: gold,
-                              padding:
-                                  const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
+                            style: tvButtonStyle.copyWith(
+                              padding: const WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                               ),
                             ),
                           ),
@@ -299,7 +321,7 @@ class _AccountPageState extends State<AccountPage> {
                       ),
 
                       const Divider(
-                        color: Color(0xFF333333),
+                        color: lineGold,
                         height: 8,
                       ),
 
@@ -375,7 +397,7 @@ class _AccountPageState extends State<AccountPage> {
 
                                     decoration: BoxDecoration(
                                       color:
-                                          const Color(0xFF1A1A1A),
+                                          panel,
 
                                       borderRadius:
                                           BorderRadius.circular(
@@ -383,9 +405,7 @@ class _AccountPageState extends State<AccountPage> {
                                       ),
 
                                       border: Border.all(
-                                        color: const Color(
-                                          0xFF665522,
-                                        ),
+                                        color: lineGold,
                                       ),
                                     ),
 
@@ -398,7 +418,7 @@ class _AccountPageState extends State<AccountPage> {
                                           t.deviceMac,
                                           style:
                                               const TextStyle(
-                                            color: Colors.grey,
+                                            color: mutedText,
                                             fontSize: 12,
                                           ),
                                         ),
@@ -434,7 +454,7 @@ class _AccountPageState extends State<AccountPage> {
                                         SizedBox(height: gap),
 
                                         const Divider(
-                                          color: Colors.white24,
+                                          color: lineGold,
                                           height: 8,
                                         ),
 
@@ -459,7 +479,7 @@ class _AccountPageState extends State<AccountPage> {
                                                 style:
                                                     const TextStyle(
                                                   color:
-                                                      Colors.white70,
+                                                      mutedText,
                                                   fontSize: 14,
                                                 ),
                                               ),
@@ -549,43 +569,7 @@ class _AccountPageState extends State<AccountPage> {
                                 ),
                               ),
 
-                              style: ButtonStyle(
-                                backgroundColor:
-                                    const WidgetStatePropertyAll(
-                                  gold,
-                                ),
-
-                                foregroundColor:
-                                    const WidgetStatePropertyAll(
-                                  Colors.black,
-                                ),
-
-                                shape:
-                                    WidgetStatePropertyAll(
-                                  RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(10),
-                                  ),
-                                ),
-
-                                side:
-                                    WidgetStateProperty.resolveWith<
-                                        BorderSide>(
-                                  (states) => BorderSide(
-                                    color: states.contains(
-                                      WidgetState.focused,
-                                    )
-                                        ? Colors.white
-                                        : gold,
-
-                                    width: states.contains(
-                                      WidgetState.focused,
-                                    )
-                                        ? 3
-                                        : 1,
-                                  ),
-                                ),
-                              ),
+                              style: tvButtonStyle,
                             ),
                           ),
                         ),
