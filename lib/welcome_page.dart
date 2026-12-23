@@ -123,7 +123,14 @@ class _WState extends State<WelcomePage> {
         msg = 'loading';
       });
 
-      await _go(confirmRecovery: explicitActivation);
+      if (!Platform.isAndroid || explicitActivation) {
+        await _go(confirmRecovery: explicitActivation);
+      } else {
+        setState(() {
+          loading = false;
+          msg = '';
+        });
+      }
     } catch (_) {
       if (!mounted) return;
 
@@ -137,6 +144,7 @@ class _WState extends State<WelcomePage> {
 
   void _scheduleRetry() {
     _renewalTimer?.cancel();
+    if (Platform.isAndroid) return;
     _renewalTimer = Timer(const Duration(seconds: 60), () {
       if (mounted && !loading) unawaited(_go(confirmRecovery: false));
     });
@@ -490,6 +498,37 @@ class _WState extends State<WelcomePage> {
 
           activeSubscription = primarySubscription;
           ContentCache.instance.clear();
+        }
+      }
+
+      if (Platform.isAndroid && activeSubscription.isPrimary) {
+        final provider = await const SubscriptionService().checkProvider(
+          fixedMac: hardwareMac,
+        );
+
+        if (!mounted) return;
+
+        if (supabase.auth.currentUser?.id != authId) {
+          setState(() {
+            loading = false;
+            msg = 'connectionError';
+          });
+          return;
+        }
+
+        if (provider.status != ProviderStatus.active) {
+          ContentCache.instance.clear();
+
+          setState(() {
+            loading = false;
+            msg =
+                provider.status == ProviderStatus.expired ||
+                    provider.status == ProviderStatus.rejected
+                ? 'subscriptionExpired'
+                : 'connectionError';
+          });
+
+          return;
         }
       }
 
