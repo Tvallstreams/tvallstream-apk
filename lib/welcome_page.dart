@@ -159,7 +159,10 @@ class _WState extends State<WelcomePage> {
     if (!mounted || loading || _managingSubscriptions) return;
 
     if (Platform.isAndroid &&
-        (msg == 'activationPending' || msg == 'subscriptionExpired')) {
+        (msg == 'activationPending' ||
+            msg == 'subscriptionExpired' ||
+            msg == 'connectionError' ||
+            msg == 'connectionError')) {
       await _openExpiredSubscriptions();
     }
   }
