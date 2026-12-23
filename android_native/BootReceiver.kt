@@ -11,6 +11,8 @@ class BootReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent
     ) {
+        Log.i("TVAllstreamBoot", "EVENT_RECEIVED: ${intent.action}")
+
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) {
             return
         }
@@ -20,7 +22,11 @@ class BootReceiver : BroadcastReceiver() {
             Context.MODE_PRIVATE
         )
 
-        if (!prefs.getBoolean("enabled", false)) {
+        val enabled = prefs.getBoolean("enabled", false)
+
+        Log.i("TVAllstreamBoot", "AUTO_START_ENABLED: $enabled")
+
+        if (!enabled) {
             return
         }
 
@@ -32,6 +38,8 @@ class BootReceiver : BroadcastReceiver() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
+
+            Log.i("TVAllstreamBoot", "START_ATTEMPT")
 
             context.startActivity(launch)
 

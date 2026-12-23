@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'subscription_registration_service.dart';
+import 'tv_subscription_keyboard.dart';
 
 class SubscriptionFormPage extends StatefulWidget {
   final String? initialTitle;
@@ -233,21 +234,55 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
     );
   }
 
-  InputDecoration _decoration(String label) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(color: gold),
-      filled: true,
-      fillColor: const Color(0xFF171717),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFB48B4A)),
+  Future<void> _openKeyboard(
+    TextEditingController controller,
+    String label,
+  ) async {
+    if (_saving) return;
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => TvSubscriptionKeyboard(
+        initial: controller.text,
+        title: label,
+        confirm: _labels[6],
+        cancel: _labels[7],
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFFFDF88), width: 3),
+    );
+
+    if (!mounted || result == null) return;
+
+    setState(() => controller.text = result);
+  }
+
+  Widget _tvField(TextEditingController controller, String label) {
+    return FormField<String>(
+      validator: (_) => _required(controller.text),
+      builder: (field) => OutlinedButton(
+        style: _buttonStyle.copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 60)),
+          alignment: Alignment.centerLeft,
+        ),
+        onPressed: _saving
+            ? null
+            : () async {
+                await _openKeyboard(controller, label);
+                if (mounted) field.didChange(controller.text);
+              },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            labelStyle: const TextStyle(color: gold),
+            border: InputBorder.none,
+            errorText: field.errorText,
+          ),
+          child: Text(
+            controller.text,
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
       ),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     );
   }
 
@@ -278,102 +313,68 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
 
     return PopScope(
       canPop: !_saving,
-      child: Scaffold(
-        backgroundColor: background,
-        appBar: AppBar(
+      child: Shortcuts(
+        shortcuts: <ShortcutActivator, Intent>{
+          const SingleActivator(LogicalKeyboardKey.select):
+              const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonA):
+              const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.enter):
+              const ActivateIntent(),
+        },
+        child: Scaffold(
           backgroundColor: background,
-          foregroundColor: gold,
-          centerTitle: true,
-          title: Text(widget.initialTitle == null ? labels[0] : labels[1]),
-        ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Form(
-                key: _form,
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.all(24),
-                  children: [
-                    _remoteField(
-                      TextFormField(
-                        controller: _title,
-
-                        enabled: !_saving,
-                        autofocus: false,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration(labels[2]),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _remoteField(
-                      TextFormField(
-                        controller: _username,
-
-                        enabled: !_saving,
-                        autocorrect: false,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration(labels[4]),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _remoteField(
-                      TextFormField(
-                        controller: _password,
-
-                        enabled: !_saving,
-                        obscureText: false,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration(labels[5]),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _remoteField(
-                      TextFormField(
-                        controller: _dns,
-
-                        enabled: !_saving,
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration('DNS / URL'),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    if (_saving)
-                      const Center(
-                        child: CircularProgressIndicator(color: gold),
-                      )
-                    else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextButton(
-                              style: _buttonStyle,
-                              autofocus: true,
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(labels[7]),
+          appBar: AppBar(
+            backgroundColor: background,
+            foregroundColor: gold,
+            centerTitle: true,
+            title: Text(widget.initialTitle == null ? labels[0] : labels[1]),
+          ),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Form(
+                  key: _form,
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      _remoteField(_tvField(_title, labels[2])),
+                      const SizedBox(height: 16),
+                      _remoteField(_tvField(_username, labels[4])),
+                      const SizedBox(height: 16),
+                      _remoteField(_tvField(_password, labels[5])),
+                      const SizedBox(height: 16),
+                      _remoteField(_tvField(_dns, 'DNS / URL')),
+                      const SizedBox(height: 24),
+                      if (_saving)
+                        const Center(
+                          child: CircularProgressIndicator(color: gold),
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextButton(
+                                style: _buttonStyle,
+                                autofocus: true,
+                                onPressed: () => Navigator.pop(context),
+                                child: Text(labels[7]),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextButton(
-                              style: _buttonStyle,
-                              onPressed: _save,
-                              child: Text(labels[6]),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextButton(
+                                style: _buttonStyle,
+                                onPressed: _save,
+                                child: Text(labels[6]),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                  ],
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
