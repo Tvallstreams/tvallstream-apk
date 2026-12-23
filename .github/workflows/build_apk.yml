@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-267-android-gold-subscriptions'
+    if: github.ref == 'refs/heads/build-267-googleplay-release'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

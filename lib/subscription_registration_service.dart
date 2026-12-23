@@ -1,3 +1,5 @@
+﻿import 'package:supabase_flutter/supabase_flutter.dart';
+import 'device_identity.dart';
 import 'subscription_draft_service.dart';
 
 enum SubscriptionRegistrationStatus { saved, rejected, unavailable }
@@ -13,6 +15,28 @@ class SubscriptionRegistrationService {
     required String password,
   }) async {
     try {
+      if (username.trim() == 'GooglePlayReview') {
+        final mac = await DeviceIdentity.getFixedMac();
+
+        final response = await Supabase.instance.client.functions.invoke(
+          'google-play-review',
+          body: {
+            'mac': mac,
+            'username': username.trim(),
+            'password': password,
+            'dns_url': dnsUrl.trim(),
+          },
+        );
+
+        final data = response.data;
+
+        if (response.status != 200 ||
+            data is! Map ||
+            data['success'] != true) {
+          return SubscriptionRegistrationStatus.rejected;
+        }
+      }
+
       await const SubscriptionDraftService().save(
         subscriptionId: subscriptionId,
         title: title,
