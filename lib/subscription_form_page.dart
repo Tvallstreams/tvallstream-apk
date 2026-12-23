@@ -221,17 +221,7 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
   }
 
   Widget _remoteField(Widget child) {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.select): () {
-          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-        },
-        const SingleActivator(LogicalKeyboardKey.enter): () {
-          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-        },
-      },
-      child: child,
-    );
+    return child;
   }
 
   Future<void> _openKeyboard(
@@ -261,8 +251,11 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
       validator: (_) => _required(controller.text),
       builder: (field) => OutlinedButton(
         style: _buttonStyle.copyWith(
-          minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 60)),
+          minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 44)),
           alignment: Alignment.centerLeft,
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          ),
         ),
         onPressed: _saving
             ? null
@@ -273,6 +266,8 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
         child: InputDecorator(
           decoration: InputDecoration(
             labelText: label,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 4),
             labelStyle: const TextStyle(color: gold),
             border: InputBorder.none,
             errorText: field.errorText,
@@ -303,7 +298,7 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
       ),
     ),
     padding: const WidgetStatePropertyAll(
-      EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      EdgeInsets.symmetric(horizontal: 20, vertical: 8),
     ),
   );
 
@@ -338,16 +333,16 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
                   key: _form,
                   child: ListView(
                     shrinkWrap: true,
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(12),
                     children: [
                       _remoteField(_tvField(_title, labels[2])),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       _remoteField(_tvField(_username, labels[4])),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       _remoteField(_tvField(_password, labels[5])),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       _remoteField(_tvField(_dns, 'DNS / URL')),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 12),
                       if (_saving)
                         const Center(
                           child: CircularProgressIndicator(color: gold),
