@@ -123,14 +123,7 @@ class _WState extends State<WelcomePage> {
         msg = 'loading';
       });
 
-      if (!Platform.isAndroid || explicitActivation) {
-        await _go(confirmRecovery: explicitActivation);
-      } else {
-        setState(() {
-          loading = false;
-          msg = '';
-        });
-      }
+      await _go(confirmRecovery: explicitActivation);
     } catch (_) {
       if (!mounted) return;
 
