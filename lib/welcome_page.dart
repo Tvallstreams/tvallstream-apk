@@ -13,6 +13,7 @@ import 'session_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'subscription_owner_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_page.dart';
 import 'device_identity.dart';
@@ -49,7 +50,6 @@ class _WState extends State<WelcomePage> {
 
   Timer? _renewalTimer;
   bool loading = true;
-  bool _additionalExpired = false;
   bool _managingSubscriptions = false;
   bool _suppressResume = false;
   static bool _startupConsumed = false;
@@ -67,13 +67,7 @@ class _WState extends State<WelcomePage> {
       final prefs = await SharedPreferences.getInstance();
 
       // Eliminar credenciais antigas.
-      for (final key in [
-        'mac',
-        'dns',
-        'username',
-        'password',
-        'expire',
-      ]) {
+      for (final key in ['mac', 'dns', 'username', 'password', 'expire']) {
         await prefs.remove(key);
       }
 
@@ -153,11 +147,17 @@ class _WState extends State<WelcomePage> {
     _renewalTimer?.cancel();
     setState(() => loading = true);
     await _prepare(explicitActivation: true);
+
+    if (!mounted || loading || _managingSubscriptions) return;
+
+    if (Platform.isAndroid &&
+        (msg == 'activationPending' || msg == 'subscriptionExpired')) {
+      await _openExpiredSubscriptions();
+    }
   }
 
   Future<void> _go({bool confirmRecovery = true}) async {
     if (loading || _managingSubscriptions) return;
-    _additionalExpired = false;
     _renewalTimer?.cancel();
 
     if (deviceId.isEmpty || fixedMac.isEmpty) {
@@ -166,10 +166,10 @@ class _WState extends State<WelcomePage> {
       return;
     }
 
-   setState(() {
-  loading = true;
-  msg = '';
-});
+    setState(() {
+      loading = true;
+      msg = '';
+    });
 
     try {
       _renewalTimer?.cancel();
@@ -178,15 +178,23 @@ class _WState extends State<WelcomePage> {
         await _prepare();
         return;
       }
+      debugPrint('[TVAllstream][Startup] CHECK_ACTIVATION');
       final state = await const SubscriptionService().check(fixedMac: fixedMac);
+      debugPrint('[TVAllstream][Startup] ACTIVATION ${state.status.name}');
       if (!mounted) return;
       if (supabase.auth.currentUser?.id != deviceId) {
-        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        setState(() {
+          deviceId = '';
+          loading = false;
+          msg = 'retry';
+        });
         return;
       }
-      if (state.status == SubscriptionStatus.expired &&
-          !Platform.isAndroid) {
-        setState(() { loading = false; msg = 'subscriptionExpired'; });
+      if (state.status == SubscriptionStatus.expired && !Platform.isAndroid) {
+        setState(() {
+          loading = false;
+          msg = 'subscriptionExpired';
+        });
         _scheduleRetry();
         return;
       }
@@ -194,30 +202,73 @@ class _WState extends State<WelcomePage> {
           state.status == SubscriptionStatus.invalid) {
         setState(() {
           loading = false;
-          msg = state.status == SubscriptionStatus.invalid ? 'error' : 'connectionError';
+          msg = state.status == SubscriptionStatus.invalid
+              ? 'error'
+              : 'connectionError';
           if (state.status == SubscriptionStatus.unavailable) deviceId = '';
         });
         if (state.status == SubscriptionStatus.unavailable) _scheduleRetry();
         return;
       }
-      final data = await supabase
+      var data = await supabase
           .from('mac_users')
-          .select(
-            'mac_address,dns_url,username,password,expire_date',
-          )
+          .select('mac_address,dns_url,username,password,expire_date')
           .eq('auth_user_id', deviceId)
           .maybeSingle()
           .timeout(const Duration(seconds: 20));
 
+      if (data == null &&
+          Platform.isAndroid &&
+          state.status == SubscriptionStatus.expired) {
+        final owner = await const SubscriptionOwnerService().find(
+          uid: deviceId,
+          mac: fixedMac,
+        );
+
+        if (owner != null && supabase.auth.currentUser?.id == deviceId) {
+          final selected = await const SubscriptionSelectionStorage().read(
+            deviceId,
+          );
+
+          if (!mounted) return;
+
+          if (selected != null && supabase.auth.currentUser?.id == deviceId) {
+            data = {
+              'mac_address': owner['mac_address'],
+              'expire_date': owner['expire_date'],
+              'dns_url': '',
+              'username': '',
+              'password': '',
+            };
+          }
+        }
+      }
+
       if (!mounted) return;
       if (supabase.auth.currentUser?.id != deviceId) {
-        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        setState(() {
+          deviceId = '';
+          loading = false;
+          msg = 'retry';
+        });
         _scheduleRetry();
         return;
       }
       if (data == null) {
+        if (Platform.isAndroid && state.status == SubscriptionStatus.expired) {
+          setState(() {
+            loading = false;
+            msg = 'subscriptionExpired';
+          });
+          _scheduleRetry();
+          return;
+        }
+
         if (state.status != SubscriptionStatus.unlinked) {
-          setState(() { loading = false; msg = 'connectionError'; });
+          setState(() {
+            loading = false;
+            msg = 'connectionError';
+          });
           _scheduleRetry();
           return;
         }
@@ -225,30 +276,39 @@ class _WState extends State<WelcomePage> {
         // Register an unlinked Android session without requiring ENTER.
         // Recovery confirmation remains an explicit user action.
         if (Platform.isAndroid || confirmRecovery) {
-          final accepted = await supabase.rpc(
-            'registar_pedido_ativacao',
-            params: {'p_mac': fixedMac},
-          ).timeout(const Duration(seconds: 20));
+          final accepted = await supabase
+              .rpc('registar_pedido_ativacao', params: {'p_mac': fixedMac})
+              .timeout(const Duration(seconds: 20));
           if (!mounted) return;
           if (supabase.auth.currentUser?.id != requestUid) {
-            setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+            setState(() {
+              deviceId = '';
+              loading = false;
+              msg = 'retry';
+            });
             _scheduleRetry();
             return;
           }
           if (accepted != true) {
-            final pending = await supabase.rpc(
-              'verificar_pedido_ativacao',
-              params: {'p_mac': fixedMac},
-            ).timeout(const Duration(seconds: 20));
+            final pending = await supabase
+                .rpc('verificar_pedido_ativacao', params: {'p_mac': fixedMac})
+                .timeout(const Duration(seconds: 20));
             if (!mounted) return;
             if (supabase.auth.currentUser?.id != requestUid) {
-              setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+              setState(() {
+                deviceId = '';
+                loading = false;
+                msg = 'retry';
+              });
               _scheduleRetry();
               return;
             }
             if (pending != true) {
               debugPrint('[TVAllstream][Activation] REQUEST_NOT_ACCEPTED');
-              setState(() { loading = false; msg = 'retry'; });
+              setState(() {
+                loading = false;
+                msg = 'retry';
+              });
               _scheduleRetry();
               return;
             }
@@ -257,18 +317,26 @@ class _WState extends State<WelcomePage> {
             debugPrint('[TVAllstream][Activation] REQUEST_ACCEPTED');
           }
           if (confirmRecovery) {
-            await supabase.rpc('confirmar_recuperacao')
+            await supabase
+                .rpc('confirmar_recuperacao')
                 .timeout(const Duration(seconds: 20));
           }
         }
         if (!mounted) return;
         if (!Platform.isAndroid && !confirmRecovery) {
-          setState(() { loading = false; msg = 'installationUnknown'; });
+          setState(() {
+            loading = false;
+            msg = 'installationUnknown';
+          });
           _scheduleRetry();
           return;
         }
         if (supabase.auth.currentUser?.id != requestUid) {
-          setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+          setState(() {
+            deviceId = '';
+            loading = false;
+            msg = 'retry';
+          });
           _scheduleRetry();
           return;
         }
@@ -281,9 +349,11 @@ class _WState extends State<WelcomePage> {
       }
 
       if (state.status != SubscriptionStatus.active &&
-          !(Platform.isAndroid &&
-            state.status == SubscriptionStatus.expired)) {
-        setState(() { loading = false; msg = 'retry'; });
+          !(Platform.isAndroid && state.status == SubscriptionStatus.expired)) {
+        setState(() {
+          loading = false;
+          msg = 'retry';
+        });
         _scheduleRetry();
         return;
       }
@@ -304,10 +374,10 @@ class _WState extends State<WelcomePage> {
       }
 
       if (mac.isEmpty ||
-          dns.isEmpty ||
-          user.isEmpty ||
-          pass.isEmpty ||
-          exp.isEmpty) {
+          exp.isEmpty ||
+          (!(Platform.isAndroid &&
+                  state.status == SubscriptionStatus.expired) &&
+              (dns.isEmpty || user.isEmpty || pass.isEmpty))) {
         setState(() {
           loading = false;
           msg = 'error';
@@ -340,8 +410,9 @@ class _WState extends State<WelcomePage> {
       var activeSubscription = primarySubscription;
 
       if (Platform.isAndroid) {
-        final result = await ActiveSubscriptionLoader()
-            .load(primary: primarySubscription);
+        final result = await ActiveSubscriptionLoader().load(
+          primary: primarySubscription,
+        );
 
         if (!mounted) return;
 
@@ -355,11 +426,12 @@ class _WState extends State<WelcomePage> {
           return;
         }
 
+        debugPrint('[TVAllstream][Startup] SELECTION ${result.status.name}');
+
         if (result.status == ActiveSubscriptionStatus.expired) {
           ContentCache.instance.clear();
 
           setState(() {
-            _additionalExpired = true;
             loading = false;
             msg = 'subscriptionExpired';
           });
@@ -367,8 +439,6 @@ class _WState extends State<WelcomePage> {
           _scheduleRetry();
           return;
         }
-
-
 
         if (result.status == ActiveSubscriptionStatus.unavailable) {
           setState(() {
@@ -392,8 +462,7 @@ class _WState extends State<WelcomePage> {
             return;
           }
 
-          await const SubscriptionSelectionStorage()
-              .selectPrimary(authId);
+          await const SubscriptionSelectionStorage().selectPrimary(authId);
 
           if (!mounted) return;
 
@@ -415,28 +484,34 @@ class _WState extends State<WelcomePage> {
       // Consume the saved channel only on the first authorized app entry.
       String? startupChannelId;
       if (Platform.isAndroid && !_startupConsumed) {
-
         try {
           final prefs = await SharedPreferences.getInstance();
-          startupChannelId = prefs.getString(activeSubscription.identity.lastLiveKey);
+          startupChannelId = prefs.getString(
+            activeSubscription.identity.lastLiveKey,
+          );
           if (startupChannelId?.isEmpty == true) startupChannelId = null;
-        } catch (_) { /* Local preferences unavailable. */ }
+        } catch (_) {
+          /* Local preferences unavailable. */
+        }
       }
       if (!mounted) return;
       if (supabase.auth.currentUser?.id != authId) {
-        setState(() { deviceId = ''; loading = false; msg = 'retry'; });
+        setState(() {
+          deviceId = '';
+          loading = false;
+          msg = 'retry';
+        });
         _scheduleRetry();
         return;
       }
 
-      if (Platform.isAndroid &&
-          widget.resumeIdentity != null) {
+      if (Platform.isAndroid && widget.resumeIdentity != null) {
         startupChannelId =
             widget.resumeIdentity ==
                     activeSubscription.identity.cacheIdentity &&
                 widget.resumeDnsUrl == activeSubscription.dnsUrl
-                ? widget.resumeChannelId
-                : null;
+            ? widget.resumeChannelId
+            : null;
 
         if (startupChannelId?.isEmpty == true) {
           startupChannelId = null;
@@ -463,7 +538,9 @@ class _WState extends State<WelcomePage> {
 
         final loaded = await ContentCache.instance.refreshAll(
           authorized: startupAuthorized,
-          onProgress: (_, _) {},
+          onProgress: (section, status) {
+            debugPrint('[TVAllstream][Startup] $section ${status.name}');
+          },
         );
 
         if (!mounted) return;
@@ -480,22 +557,28 @@ class _WState extends State<WelcomePage> {
           return;
         }
 
-        final current = await supabase
-            .from('mac_users')
-            .select('mac_address,dns_url,username,password,expire_date')
-            .eq('auth_user_id', authId)
-            .maybeSingle()
-            .timeout(const Duration(seconds: 15));
+        final current = activeSubscription.isPrimary
+            ? await supabase
+                  .from('mac_users')
+                  .select('mac_address,dns_url,username,password,expire_date')
+                  .eq('auth_user_id', authId)
+                  .maybeSingle()
+                  .timeout(const Duration(seconds: 15))
+            : await const SubscriptionOwnerService().find(
+                uid: authId,
+                mac: hardwareMac,
+              );
 
         if (!mounted) return;
 
         if (!startupAuthorized() ||
             current == null ||
             current['mac_address'] != mac ||
-            current['dns_url'] != dns ||
-            current['username'] != user ||
-            current['password'] != pass ||
-            current['expire_date'] != exp) {
+            (activeSubscription.isPrimary &&
+                (current['dns_url'] != dns ||
+                    current['username'] != user ||
+                    current['password'] != pass ||
+                    current['expire_date'] != exp))) {
           ContentCache.instance.clear();
 
           setState(() {
@@ -508,9 +591,9 @@ class _WState extends State<WelcomePage> {
         }
 
         if (!activeSubscription.isPrimary) {
-          final status =
-              await const ActiveSubscriptionService()
-                  .check(activeSubscription);
+          final status = await const ActiveSubscriptionService().check(
+            activeSubscription,
+          );
 
           if (!mounted) return;
 
@@ -538,14 +621,16 @@ class _WState extends State<WelcomePage> {
                   mac: mac,
                   fixedMac: hardwareMac,
                   deviceId: authId,
-                  dnsUrl: dns,
-                  username: user,
-                  password: pass,
-                  expireDate: exp,
+                  dnsUrl: activeSubscription.dnsUrl,
+                  username: activeSubscription.username,
+                  password: activeSubscription.password,
+                  expireDate: activeSubscription.expireDate,
                   activeSubscription: activeSubscription,
                   autoOpenLive: startupChannelId != null,
                   onOpenSection: (homeContext, section) async {
-                    final restoreId = section == 'live' ? startupChannelId : null;
+                    final restoreId = section == 'live'
+                        ? startupChannelId
+                        : null;
                     startupChannelId = null;
                     await Navigator.of(homeContext).push<void>(
                       MaterialPageRoute<void>(
@@ -597,7 +682,13 @@ class _WState extends State<WelcomePage> {
                 ),
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      debugPrint('[TVAllstream][Startup] ERROR ${error.runtimeType}');
+
+      if (error is PostgrestException) {
+        debugPrint('[TVAllstream][Startup] RPC_CODE ${error.code}');
+      }
+
       if (!mounted) return;
 
       setState(() {
@@ -610,10 +701,7 @@ class _WState extends State<WelcomePage> {
   }
 
   Future<void> _openExpiredSubscriptions() async {
-    if (!mounted ||
-        loading ||
-        !_additionalExpired ||
-        _managingSubscriptions) return;
+    if (!mounted || loading || _managingSubscriptions) return;
 
     final uid = supabase.auth.currentUser?.id;
 
@@ -625,9 +713,7 @@ class _WState extends State<WelcomePage> {
 
     try {
       final changed = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => const SubscriptionsPage(),
-        ),
+        MaterialPageRoute<bool>(builder: (_) => const SubscriptionsPage()),
       );
 
       if (changed == true) {
@@ -636,15 +722,12 @@ class _WState extends State<WelcomePage> {
     } finally {
       if (mounted) {
         setState(() => _managingSubscriptions = false);
-        await _go(confirmRecovery: false);
+        _scheduleRetry();
       }
     }
   }
 
-  KeyEventResult _onKey(
-    FocusNode node,
-    KeyEvent event,
-  ) {
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
@@ -677,33 +760,39 @@ class _WState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final isAndroid = Platform.isAndroid;
     final t = AppLocalizations.of(context);
-    final subscriptionsLabel = switch (
-        Localizations.localeOf(context).languageCode) {
-      'pt' => 'SUBSCRI\u00c7\u00d5ES',
-      'es' => 'SUSCRIPCIONES',
-      'fr' => 'ABONNEMENTS',
-      'de' => 'ABONNEMENTS',
-      'it' => 'ABBONAMENTI',
-      'nl' => 'ABONNEMENTEN',
-      _ => 'SUBSCRIPTIONS',
-    };
 
-    final expiredMessage = switch (Localizations.localeOf(context).languageCode) {
-      'pt' => 'A sua subscrição expirou. Contacte o administrador para renovar.',
-      'es' => 'Su suscripción ha vencido. Contacte con el administrador para renovar.',
-      'fr' => 'Votre abonnement a expiré. Contactez votre administrateur pour renouveler.',
-      'de' => 'Ihr Abonnement ist abgelaufen. Wenden Sie sich zur Verlängerung an den Administrator.',
-      'it' => 'Il suo abbonamento è scaduto. Contatti l’amministratore per il rinnovo.',
-      'nl' => 'Uw abonnement is verlopen. Neem contact op met de beheerder om te verlengen.',
-      _ => 'Your subscription has expired. Contact your administrator to renew.',
+    final expiredMessage = switch (Localizations.localeOf(
+      context,
+    ).languageCode) {
+      'pt' =>
+        'A sua subscrição expirou. Contacte o administrador para renovar.',
+      'es' =>
+        'Su suscripción ha vencido. Contacte con el administrador para renovar.',
+      'fr' =>
+        'Votre abonnement a expiré. Contactez votre administrateur pour renouveler.',
+      'de' =>
+        'Ihr Abonnement ist abgelaufen. Wenden Sie sich zur Verlängerung an den Administrator.',
+      'it' =>
+        'Il suo abbonamento è scaduto. Contatti l’amministratore per il rinnovo.',
+      'nl' =>
+        'Uw abonnement is verlopen. Neem contact op met de beheerder om te verlengen.',
+      _ =>
+        'Your subscription has expired. Contact your administrator to renew.',
     };
-    final sessionMessage = switch (Localizations.localeOf(context).languageCode) {
-      'pt' => 'Sessão indisponível. Tente novamente ou contacte o administrador. A identidade não será substituída automaticamente.',
-      'es' => 'Sesión no disponible. Inténtelo de nuevo o contacte con el administrador.',
-      'fr' => 'Session indisponible. Réessayez ou contactez votre administrateur.',
-      'de' => 'Sitzung nicht verfügbar. Versuchen Sie es erneut oder kontaktieren Sie den Administrator.',
+    final sessionMessage = switch (Localizations.localeOf(
+      context,
+    ).languageCode) {
+      'pt' =>
+        'Sessão indisponível. Tente novamente ou contacte o administrador. A identidade não será substituída automaticamente.',
+      'es' =>
+        'Sesión no disponible. Inténtelo de nuevo o contacte con el administrador.',
+      'fr' =>
+        'Session indisponible. Réessayez ou contactez votre administrateur.',
+      'de' =>
+        'Sitzung nicht verfügbar. Versuchen Sie es erneut oder kontaktieren Sie den Administrator.',
       'it' => 'Sessione non disponibile. Riprovi o contatti l’amministratore.',
-      'nl' => 'Sessie niet beschikbaar. Probeer opnieuw of neem contact op met de beheerder.',
+      'nl' =>
+        'Sessie niet beschikbaar. Probeer opnieuw of neem contact op met de beheerder.',
       _ => 'Session unavailable. Retry or contact your administrator.',
     };
     final message = switch (msg) {
@@ -771,31 +860,63 @@ class _WState extends State<WelcomePage> {
                                   child: Column(
                                     children: [
                                       if (isAndroid) ...[
-                                        Text(t.deviceMac,
-                                          style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                                        Text(
+                                          t.deviceMac,
+                                          style: const TextStyle(
+                                            color: Colors.grey,
+                                            fontSize: 12,
+                                          ),
+                                        ),
                                         SizedBox(height: gap),
                                         Text(
                                           fixedMac.isEmpty
                                               ? (loading ? t.loading : t.error)
                                               : fixedMac.toUpperCase(),
                                           textAlign: TextAlign.center,
-                                          style: TextStyle(color: gold, fontSize: compact ? 20 : 24,
-                                            fontWeight: FontWeight.bold),
+                                          style: TextStyle(
+                                            color: gold,
+                                            fontSize: compact ? 20 : 24,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
                                         SizedBox(height: gap),
-                                        if (!['subscriptionExpired', 'sessionRecovery', 'installationUnknown', 'identityMismatch', 'connectionError'].contains(msg)) Text(t.sendMac, textAlign: TextAlign.center,
-                                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                        if (![
+                                          'subscriptionExpired',
+                                          'sessionRecovery',
+                                          'installationUnknown',
+                                          'identityMismatch',
+                                          'connectionError',
+                                        ].contains(msg))
+                                          Text(
+                                            t.sendMac,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 13,
+                                            ),
+                                          ),
                                         const SizedBox(height: 4),
                                         const Text(
                                           'http://tvallstream.com',
                                           textAlign: TextAlign.center,
-                                          style: TextStyle(color: gold, fontSize: 14),
+                                          style: TextStyle(
+                                            color: gold,
+                                            fontSize: 14,
+                                          ),
                                         ),
                                       ],
                                       if (msg.isNotEmpty) ...[
                                         SizedBox(height: gap),
-                                        Text(message, textAlign: TextAlign.center,
-                                          style: TextStyle(color: msg == 'subscriptionExpired' ? Colors.redAccent : Colors.white70, fontSize: 13)),
+                                        Text(
+                                          message,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: msg == 'subscriptionExpired'
+                                                ? Colors.redAccent
+                                                : Colors.white70,
+                                            fontSize: 13,
+                                          ),
+                                        ),
                                       ],
                                     ],
                                   ),
@@ -804,42 +925,37 @@ class _WState extends State<WelcomePage> {
                             ),
                           ),
                         ),
-                        if (isAndroid &&
-                            _additionalExpired &&
-                            !loading) ...[
-                          SizedBox(height: gap),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: _managingSubscriptions
-                                  ? null
-                                  : _openExpiredSubscriptions,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: gold,
-                                side: const BorderSide(color: gold),
-                                padding: EdgeInsets.symmetric(
-                                  vertical: compact ? 10 : 14,
-                                ),
-                              ),
-                              child: Text(subscriptionsLabel),
-                            ),
-                          ),
-                        ],
+
                         SizedBox(height: gap),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: (loading || _managingSubscriptions) ? null : _enter,
+                            onPressed: (loading || _managingSubscriptions)
+                                ? null
+                                : _enter,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: gold,
                               foregroundColor: Colors.black,
-                              padding: EdgeInsets.symmetric(vertical: compact ? 10 : 14),
+                              padding: EdgeInsets.symmetric(
+                                vertical: compact ? 10 : 14,
+                              ),
                             ),
                             child: loading
-                                ? const SizedBox(width: 22, height: 22,
-                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
-                                : Text(t.enter.toUpperCase(),
-                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 3,
+                                    ),
+                                  )
+                                : Text(
+                                    t.enter.toUpperCase(),
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],

@@ -3,14 +3,10 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-enum ContentRefreshStatus {
-  waiting,
-  loading,
-  completed,
-  failed,
-}
+enum ContentRefreshStatus { waiting, loading, completed, failed }
 
 class ContentSnapshot {
   final List<Map<String, dynamic>> items;
@@ -29,11 +25,7 @@ class ContentCache {
 
   static final ContentCache instance = ContentCache._();
 
-  static const sections = <String>[
-    'live',
-    'vod',
-    'series',
-  ];
+  static const sections = <String>['live', 'vod', 'series'];
 
   final Map<String, ContentSnapshot> _cache = {};
 
@@ -91,8 +83,7 @@ class ContentCache {
   Uri _endpoint(String action) {
     var dns = (_dns ?? '').trim();
 
-    if (!dns.startsWith('http://') &&
-        !dns.startsWith('https://')) {
+    if (!dns.startsWith('http://') && !dns.startsWith('https://')) {
       dns = 'https://$dns';
     }
 
@@ -106,10 +97,7 @@ class ContentCache {
       throw const FormatException('Invalid server');
     }
 
-    final path = base.path.replaceFirst(
-      RegExp(r'/+$'),
-      '',
-    );
+    final path = base.path.replaceFirst(RegExp(r'/+$'), '');
 
     return base.replace(
       path: '$path/player_api.php',
@@ -127,18 +115,14 @@ class ContentCache {
     bool Function() authorized,
   ) async {
     for (int attempt = 0; attempt < 2; attempt++) {
-      if (generation != _generation ||
-          !authorized()) {
+      if (generation != _generation || !authorized()) {
         throw StateError('Refresh cancelled');
       }
 
       final client = http.Client();
 
       try {
-        final request = http.Request(
-          'GET',
-          _endpoint(action),
-        )
+        final request = http.Request('GET', _endpoint(action))
           ..followRedirects = false
           ..headers.addAll({
             'User-Agent': 'Mozilla/5.0',
@@ -149,26 +133,26 @@ class ContentCache {
             .send(request)
             .timeout(const Duration(seconds: 30));
 
+        debugPrint(
+          '[TVAllstream][Content] $action HTTP ${response.statusCode}',
+        );
+
         if (response.statusCode != 200) {
           throw StateError('Content unavailable');
         }
 
-        final body = await response.stream
-            .bytesToString()
-            .timeout(const Duration(seconds: 30));
+        final body = await response.stream.bytesToString().timeout(
+          const Duration(seconds: 30),
+        );
 
-        if (generation != _generation ||
-            !authorized()) {
+        if (generation != _generation || !authorized()) {
           throw StateError('Refresh cancelled');
         }
 
         final decoded = jsonDecode(body);
 
-        if (decoded is! List ||
-            decoded.any((item) => item is! Map)) {
-          throw const FormatException(
-            'Invalid content response',
-          );
+        if (decoded is! List || decoded.any((item) => item is! Map)) {
+          throw const FormatException('Invalid content response');
         }
 
         return List<Map<String, dynamic>>.unmodifiable(
@@ -178,19 +162,17 @@ class ContentCache {
             ),
           ),
         );
-      } catch (_) {
-        if (attempt == 1 ||
-            generation != _generation ||
-            !authorized()) {
+      } catch (error) {
+        debugPrint('[TVAllstream][Content] $action ERROR ${error.runtimeType}');
+
+        if (attempt == 1 || generation != _generation || !authorized()) {
           rethrow;
         }
       } finally {
         client.close();
       }
 
-      await Future<void>.delayed(
-        const Duration(seconds: 2),
-      );
+      await Future<void>.delayed(const Duration(seconds: 2));
     }
 
     throw StateError('Content unavailable');
@@ -224,20 +206,11 @@ class ContentCache {
         throw ArgumentError('Invalid section');
     }
 
-    final items = await _download(
-      itemAction,
-      generation,
-      authorized,
-    );
+    final items = await _download(itemAction, generation, authorized);
 
-    final categories = await _download(
-      categoryAction,
-      generation,
-      authorized,
-    );
+    final categories = await _download(categoryAction, generation, authorized);
 
-    if (generation != _generation ||
-        !authorized()) {
+    if (generation != _generation || !authorized()) {
       throw StateError('Refresh cancelled');
     }
 
@@ -250,10 +223,8 @@ class ContentCache {
 
   Future<bool> refreshAll({
     required bool Function() authorized,
-    required void Function(
-      String section,
-      ContentRefreshStatus status,
-    ) onProgress,
+    required void Function(String section, ContentRefreshStatus status)
+    onProgress,
   }) async {
     if (_refreshing ||
         _identity == null ||
@@ -269,54 +240,40 @@ class ContentCache {
     final generation = _generation;
     bool success = true;
 
-    bool current() =>
-        generation == _generation &&
-        authorized();
+    bool current() => generation == _generation && authorized();
 
     try {
       for (final section in sections) {
         if (!current()) return false;
 
-        onProgress(
-          section,
-          ContentRefreshStatus.waiting,
-        );
+        onProgress(section, ContentRefreshStatus.waiting);
       }
 
       for (final section in sections) {
         if (!current()) return false;
 
-        onProgress(
-          section,
-          ContentRefreshStatus.loading,
-        );
+        onProgress(section, ContentRefreshStatus.loading);
 
         try {
-          final snapshot = await _loadSection(
-            section,
-            generation,
-            authorized,
-          );
+          final snapshot = await _loadSection(section, generation, authorized);
 
           if (!current()) return false;
 
           // Replace only after a successful download.
           _cache[section] = snapshot;
 
-          onProgress(
-            section,
-            ContentRefreshStatus.completed,
+          onProgress(section, ContentRefreshStatus.completed);
+        } catch (error) {
+          debugPrint(
+            '[TVAllstream][Content] $section FAILED ${error.runtimeType}',
           );
-        } catch (_) {
+
           if (!current()) return false;
 
           success = false;
 
           // Keep previously loaded content.
-          onProgress(
-            section,
-            ContentRefreshStatus.failed,
-          );
+          onProgress(section, ContentRefreshStatus.failed);
         }
       }
 

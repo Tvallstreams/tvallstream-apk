@@ -1,16 +1,13 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'dns_service.dart';
+import 'subscription_management_service.dart';
 import 'additional_subscription_service.dart';
 import 'subscription_secure_storage.dart';
 import 'additional_provider_service.dart';
 import 'subscription_service.dart';
 
-enum SubscriptionRegistrationStatus {
-  saved,
-  rejected,
-  unavailable,
-}
+enum SubscriptionRegistrationStatus { saved, rejected, unavailable }
 
 class SubscriptionRegistrationService {
   const SubscriptionRegistrationService();
@@ -41,6 +38,34 @@ class SubscriptionRegistrationService {
     }
 
     try {
+      if (subscriptionId == 0) {
+        final items = await const SubscriptionManagementService().list();
+
+        if (client.auth.currentUser?.id != uid) {
+          return SubscriptionRegistrationStatus.unavailable;
+        }
+
+        final matches = items.where((item) => item.isPrimary).toList();
+
+        if (matches.length != 1) {
+          return SubscriptionRegistrationStatus.rejected;
+        }
+
+        final item = matches.single;
+
+        String normalizeUrl(String value) =>
+            value.trim().replaceFirst(RegExp(r'/+$'), '');
+
+        if (normalizeUrl(item.dnsUrl) != normalizeUrl(dnsUrl) ||
+            item.username != username ||
+            item.password != password ||
+            item.title.trim() != title.trim()) {
+          return SubscriptionRegistrationStatus.rejected;
+        }
+
+        return SubscriptionRegistrationStatus.saved;
+      }
+
       final dnsStatus = await _dns.check(dnsUrl);
 
       if (dnsStatus == DnsStatus.unavailable) {
@@ -56,11 +81,13 @@ class SubscriptionRegistrationService {
       String normalize(String value) =>
           value.trim().replaceFirst(RegExp(r'/+$'), '');
 
-      final matches = items.where(
-        (item) =>
-            normalize(item.dnsUrl) == normalize(dnsUrl) &&
-            item.username == username,
-      ).toList();
+      final matches = items
+          .where(
+            (item) =>
+                normalize(item.dnsUrl) == normalize(dnsUrl) &&
+                item.username == username,
+          )
+          .toList();
 
       if (matches.length != 1) {
         return SubscriptionRegistrationStatus.rejected;
@@ -68,8 +95,7 @@ class SubscriptionRegistrationService {
 
       final item = matches.single;
 
-      if (subscriptionId != null &&
-          item.id != subscriptionId) {
+      if (subscriptionId != null && item.id != subscriptionId) {
         return SubscriptionRegistrationStatus.rejected;
       }
 
@@ -98,13 +124,13 @@ class SubscriptionRegistrationService {
 
       final revision = result.revision;
 
-      if (revision == null || revision.isEmpty ||
+      if (revision == null ||
+          revision.isEmpty ||
           client.auth.currentUser?.id != uid) {
         return SubscriptionRegistrationStatus.unavailable;
       }
 
-      final authorization =
-          await _subscriptions.checkRevision(
+      final authorization = await _subscriptions.checkRevision(
         id: item.id,
         revision: revision,
       );
@@ -132,8 +158,7 @@ class SubscriptionRegistrationService {
         return SubscriptionRegistrationStatus.unavailable;
       }
 
-      final finalAuthorization =
-          await _subscriptions.checkRevision(
+      final finalAuthorization = await _subscriptions.checkRevision(
         id: item.id,
         revision: revision,
       );
