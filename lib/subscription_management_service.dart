@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'device_identity.dart';
+import 'subscription_draft_storage.dart';
 
 class ManagedSubscription {
   final int id;
@@ -78,6 +79,136 @@ class SubscriptionManagementService {
       );
     }
 
-    return List.unmodifiable(items);
+    final drafts = await const SubscriptionDraftStorage().read(
+      uid: uid,
+      mac: mac,
+    );
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+
+    String normalize(String value) =>
+        value.trim().replaceFirst(RegExp(r'/+$'), '');
+
+    final merged = <ManagedSubscription>[...items];
+    final reconciled = <Map<String, dynamic>>[];
+    var changed = false;
+
+    for (final draft in drafts) {
+      final id = draft['id'] as int;
+
+      if (id >= 0 && draft['confirmed'] == true) {
+        final current = items.where((item) => item.id == id).toList();
+
+        if (current.length == 1) {
+          final item = current.single;
+
+          final updated = <String, dynamic>{
+            ...draft,
+            'dns_url': item.dnsUrl,
+            'username': item.username,
+            'password': item.password,
+          };
+
+          reconciled.add(updated);
+
+          if (draft['dns_url'] != item.dnsUrl ||
+              draft['username'] != item.username ||
+              draft['password'] != item.password) {
+            changed = true;
+          }
+
+          final index = merged.indexWhere((entry) => entry.id == id);
+
+          merged[index] = ManagedSubscription(
+            id: id,
+            title: draft['title'] as String,
+            username: item.username,
+            password: item.password,
+            dnsUrl: item.dnsUrl,
+            active: item.active,
+          );
+
+          continue;
+        }
+      }
+      final title = draft['title'] as String;
+      final dns = draft['dns_url'] as String;
+      final username = draft['username'] as String;
+      final password = draft['password'] as String;
+
+      final matches = items
+          .where(
+            (item) =>
+                (id < 0 || item.id == id) &&
+                normalize(item.dnsUrl) == normalize(dns) &&
+                item.username == username &&
+                item.password == password,
+          )
+          .toList();
+
+      final authorized = matches.length == 1 ? matches.single : null;
+
+      final displayId = authorized?.id ?? id;
+
+      if (id < 0 && authorized != null) {
+        final existing = drafts.any((other) => other['id'] == displayId);
+
+        final alreadyMatched = reconciled.any(
+          (other) => other['id'] == displayId,
+        );
+
+        if (existing || alreadyMatched) {
+          reconciled.add(draft);
+          continue;
+        }
+
+        changed = true;
+      }
+
+      final confirmed = authorized?.active == true;
+
+      if (draft['confirmed'] != confirmed) {
+        changed = true;
+      }
+
+      reconciled.add({...draft, 'id': displayId, 'confirmed': confirmed});
+
+      final entry = ManagedSubscription(
+        id: displayId,
+        title: title,
+        username: username,
+        password: password,
+        dnsUrl: dns,
+        active: authorized?.active ?? false,
+      );
+
+      final index = merged.indexWhere((item) => item.id == displayId);
+
+      if (index >= 0) {
+        merged[index] = entry;
+      } else {
+        merged.add(entry);
+      }
+    }
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+
+    if (changed) {
+      await const SubscriptionDraftStorage().save(
+        uid: uid,
+        mac: mac,
+        items: reconciled,
+      );
+    }
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+
+    return List.unmodifiable(merged);
   }
 }

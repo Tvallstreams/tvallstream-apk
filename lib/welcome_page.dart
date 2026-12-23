@@ -428,6 +428,18 @@ class _WState extends State<WelcomePage> {
 
         debugPrint('[TVAllstream][Startup] SELECTION ${result.status.name}');
 
+        if (result.status == ActiveSubscriptionStatus.invalid) {
+          ContentCache.instance.clear();
+
+          setState(() {
+            loading = false;
+            msg = 'activationPending';
+          });
+
+          _scheduleRetry();
+          return;
+        }
+
         if (result.status == ActiveSubscriptionStatus.expired) {
           ContentCache.instance.clear();
 
@@ -722,7 +734,7 @@ class _WState extends State<WelcomePage> {
     } finally {
       if (mounted) {
         setState(() => _managingSubscriptions = false);
-        _scheduleRetry();
+        _renewalTimer?.cancel();
       }
     }
   }

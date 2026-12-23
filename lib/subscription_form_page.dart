@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'subscription_registration_service.dart';
 
@@ -218,6 +219,20 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
     }
   }
 
+  Widget _remoteField(Widget child) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.select): () {
+          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+        },
+        const SingleActivator(LogicalKeyboardKey.enter): () {
+          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+        },
+      },
+      child: child,
+    );
+  }
+
   InputDecoration _decoration(String label) {
     return InputDecoration(
       labelText: label,
@@ -281,48 +296,56 @@ class _SubscriptionFormPageState extends State<SubscriptionFormPage> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.all(24),
                   children: [
-                    TextFormField(
-                      controller: _title,
+                    _remoteField(
+                      TextFormField(
+                        controller: _title,
 
-                      enabled: !_saving,
-                      autofocus: false,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _decoration(labels[2]),
-                      validator: _required,
+                        enabled: !_saving,
+                        autofocus: false,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _decoration(labels[2]),
+                        validator: _required,
+                      ),
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _username,
+                    _remoteField(
+                      TextFormField(
+                        controller: _username,
 
-                      enabled: !_saving,
-                      autocorrect: false,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _decoration(labels[4]),
-                      validator: _required,
+                        enabled: !_saving,
+                        autocorrect: false,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _decoration(labels[4]),
+                        validator: _required,
+                      ),
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _password,
+                    _remoteField(
+                      TextFormField(
+                        controller: _password,
 
-                      enabled: !_saving,
-                      obscureText: false,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _decoration(labels[5]),
-                      validator: _required,
+                        enabled: !_saving,
+                        obscureText: false,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _decoration(labels[5]),
+                        validator: _required,
+                      ),
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _dns,
+                    _remoteField(
+                      TextFormField(
+                        controller: _dns,
 
-                      enabled: !_saving,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _decoration('DNS / URL'),
-                      validator: _required,
+                        enabled: !_saving,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _decoration('DNS / URL'),
+                        validator: _required,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     if (_saving)

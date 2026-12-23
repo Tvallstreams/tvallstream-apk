@@ -108,12 +108,23 @@ jobs:
             flutter create --platforms=android --project-name tvallstream --org com.example --no-pub .
           fi
 
+      - name: Install native Android auto start
+        run: |
+          set -euo pipefail
+          target=android/app/src/main/kotlin/com/example/tvallstream
+          mkdir -p "$target"
+          cp android_native/MainActivity.kt "$target/MainActivity.kt"
+          cp android_native/BootReceiver.kt "$target/BootReceiver.kt"
+          test -s "$target/MainActivity.kt"
+          test -s "$target/BootReceiver.kt"
+
       - name: Configure Android manifest
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'MANIFEST'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
               <uses-feature android:name="android.software.leanback" android:required="false" />
               <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
               <application android:label="TvAllStream"
@@ -138,6 +149,14 @@ jobs:
                           <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <receiver
+                      android:name=".BootReceiver"
+                      android:enabled="true"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                      </intent-filter>
+                  </receiver>
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
               <queries>

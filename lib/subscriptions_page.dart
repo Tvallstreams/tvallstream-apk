@@ -28,9 +28,120 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
   bool _busy = false;
   int _selectedId = 0;
 
-  bool get _pt => Localizations.localeOf(context).languageCode == 'pt';
+  String _label(String pt, String en) {
+    final language = Localizations.localeOf(context).languageCode;
 
-  String _label(String pt, String en) => _pt ? pt : en;
+    const translations = <String, List<String>>{
+      'Subscription not activated': [
+        'Subscrição não ativada',
+        'Suscripción no activada',
+        'Abonnement non activé',
+        'Abonnement nicht aktiviert',
+        'Abbonamento non attivato',
+        'Abonnement niet geactiveerd',
+      ],
+      'Subscription expired': [
+        'Subscrição expirada',
+        'Suscripción caducada',
+        'Abonnement expiré',
+        'Abonnement abgelaufen',
+        'Abbonamento scaduto',
+        'Abonnement verlopen',
+      ],
+      'Subscription inactive': [
+        'Subscrição desativada',
+        'Suscripción desactivada',
+        'Abonnement désactivé',
+        'Abonnement deaktiviert',
+        'Abbonamento disattivato',
+        'Abonnement gedeactiveerd',
+      ],
+      'Service unavailable': [
+        'Serviço indisponível',
+        'Servicio no disponible',
+        'Service indisponible',
+        'Dienst nicht verfügbar',
+        'Servizio non disponibile',
+        'Dienst niet beschikbaar',
+      ],
+      'Activated': [
+        'Ativada',
+        'Activada',
+        'Activé',
+        'Aktiviert',
+        'Attivato',
+        'Geactiveerd',
+      ],
+      'Deactivated': [
+        'Desativada',
+        'Desactivada',
+        'Désactivé',
+        'Deaktiviert',
+        'Disattivato',
+        'Gedeactiveerd',
+      ],
+      'Name': ['Nome', 'Nombre', 'Nom', 'Name', 'Nome', 'Naam'],
+      'Edit': [
+        'Editar',
+        'Editar',
+        'Modifier',
+        'Bearbeiten',
+        'Modifica',
+        'Bewerken',
+      ],
+      'Selected': [
+        'Selecionada',
+        'Seleccionada',
+        'Sélectionné',
+        'Ausgewählt',
+        'Selezionato',
+        'Geselecteerd',
+      ],
+      'Select': [
+        'Selecionar',
+        'Seleccionar',
+        'Sélectionner',
+        'Auswählen',
+        'Seleziona',
+        'Selecteren',
+      ],
+      'Subscriptions': [
+        'Subscrições',
+        'Suscripciones',
+        'Abonnements',
+        'Abonnements',
+        'Abbonamenti',
+        'Abonnementen',
+      ],
+      'Add': [
+        'Adicionar',
+        'Añadir',
+        'Ajouter',
+        'Hinzufügen',
+        'Aggiungi',
+        'Toevoegen',
+      ],
+      'Retry': [
+        'Tentar novamente',
+        'Reintentar',
+        'Réessayer',
+        'Erneut versuchen',
+        'Riprova',
+        'Opnieuw proberen',
+      ],
+    };
+
+    const languages = ['pt', 'es', 'fr', 'de', 'it', 'nl'];
+
+    final index = languages.indexOf(language);
+    final values = translations[en];
+
+    if (index >= 0 && values != null) {
+      return values[index];
+    }
+
+    return language == 'pt' ? pt : en;
+  }
 
   @override
   void initState() {
@@ -108,6 +219,20 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
   }
 
   Future<void> _select(ManagedSubscription item) async {
+    if (!item.active || item.id < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _label(
+              'Subscri\u00e7\u00e3o n\u00e3o ativada',
+              'Subscription not activated',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
     if (_busy || _loading) return;
 
     setState(() => _busy = true);
