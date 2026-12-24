@@ -1,9 +1,9 @@
-name: Upload TVAllstream iOS 265 GOLD TEST 01 to TestFlight
+name: Upload TVAllstream iOS 267 GOLD TEST 01 to TestFlight
 
 on:
   push:
     branches:
-      - build-265-ios-gold-design
+      - build-267-ios-appstore-release
     paths:
       - '.github/workflows/upload_testflight.yml'
 
@@ -12,12 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: tvallstream-ios-265-test01-testflight-upload
+  group: tvallstream-ios-267-test01-testflight-upload
   cancel-in-progress: false
 
 jobs:
   upload:
-    if: github.ref == 'refs/heads/build-265-ios-gold-design'
+    if: github.ref == 'refs/heads/build-267-ios-appstore-release'
     runs-on: macos-15-intel
     environment: ios-upload-new
     timeout-minutes: 30
@@ -34,10 +34,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/tvallstream-testflight-265"
+          work="$RUNNER_TEMP/tvallstream-testflight-267"
           mkdir -p "$work"
-          api="https://api.github.com/repos/Tvallstreams/tvallstream-apk/actions/artifacts/17312806402"
-          expected_sha="349823efefd154d3766d6d5c33d0fd87df0333838911ddd31c335fae85524172"
+          api="https://api.github.com/repos/Tvallstreams/tvallstream-apk/actions/artifacts/17774839460"
+          expected_sha="feee8abf35deb610d326ca8d7f86cde2825e11ffbff16635a04380a608d694a3"
           curl --fail --silent --show-error --location \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
@@ -47,16 +47,16 @@ jobs:
           import sys
           from pathlib import Path
           artifact = json.loads(Path(sys.argv[1]).read_text())
-          assert artifact["id"] == 17312806402, "Wrong artifact ID"
-          assert artifact["name"] == "TVAllstream-BUILD-265-iOS-TEST01", "Wrong artifact name"
+          assert artifact["id"] == 17774839460, "Wrong artifact ID"
+          assert artifact["name"] == "TVAllstream-BUILD-267-iOS-TEST01", "Wrong artifact name"
           assert not artifact["expired"], "Artifact expired; do not rebuild or upload another artifact automatically"
           run = artifact["workflow_run"]
-          assert run["id"] == 50492907866, "Wrong workflow run"
-          assert run["head_branch"] == "build-265-ios-gold-design", "Wrong source branch"
-          assert run["head_sha"] == "53d477d3492ff105b982ede6a866b473778e6dba", "Wrong source commit"
+          assert run["id"] == 51602827940, "Wrong workflow run"
+          assert run["head_branch"] == "build-267-ios-appstore-release", "Wrong source branch"
+          assert run["head_sha"] == "ade48cdab2b09ffcae39cf152d85a45b18c988bb", "Wrong source commit"
           if artifact.get("digest"):
               assert artifact["digest"] == "sha256:" + sys.argv[2], "Wrong artifact digest"
-          print("Exact successful BUILD 265 TEST 01 artifact identified")
+          print("Exact successful BUILD 267 TEST 01 artifact identified")
           PY
           curl --fail --silent --show-error --location \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -65,7 +65,7 @@ jobs:
           printf '%s  %s\n' "$expected_sha" "$work/artifact.zip" | shasum -a 256 -c -
           unzip -tq "$work/artifact.zip"
           unzip -q "$work/artifact.zip" -d "$work"
-          ipa="$work/TVAllstream-BUILD-265-iOS-TEST01.ipa"
+          ipa="$work/TVAllstream-BUILD-267-iOS-TEST01.ipa"
           test -f "$ipa"
           unzip -tq "$ipa"
           echo "Original signed IPA recovered without rebuilding"
@@ -74,8 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          work="$RUNNER_TEMP/tvallstream-testflight-265"
-          ipa="$work/TVAllstream-BUILD-265-iOS-TEST01.ipa"
+          work="$RUNNER_TEMP/tvallstream-testflight-267"
+          ipa="$work/TVAllstream-BUILD-267-iOS-TEST01.ipa"
           mkdir -p "$work/inspection"
           unzip -q "$ipa" -d "$work/inspection"
           apps=("$work"/inspection/Payload/*.app)
@@ -83,8 +83,8 @@ jobs:
           app="${apps[0]}"
           plist="$app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = "com.tvallstream.ios"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "1.0.265"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")" = "265"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "1.0.267"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")" = "267"
           codesign --verify --deep --strict "$app"
           codesign -d --verbose=4 "$app" 2>&1 | grep -Fx 'TeamIdentifier=3VKYYPYYLD'
           security cms -D -i "$app/embedded.mobileprovision" > "$work/profile.plist"
@@ -98,7 +98,7 @@ jobs:
           assert not profile["Entitlements"].get("get-task-allow", False), "Development profile is not allowed"
           print("New TVAllstream App Store distribution profile verified")
           PY
-          echo "Bundle ID: com.tvallstream.ios | Version: 1.0.265 | Build: 265"
+          echo "Bundle ID: com.tvallstream.ios | Version: 1.0.267 | Build: 267"
 
       - name: Validate and upload to App Store Connect for TestFlight
         env:
@@ -108,8 +108,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          work="$RUNNER_TEMP/tvallstream-testflight-265"
-          ipa="$work/TVAllstream-BUILD-265-iOS-TEST01.ipa"
+          work="$RUNNER_TEMP/tvallstream-testflight-267"
+          ipa="$work/TVAllstream-BUILD-267-iOS-TEST01.ipa"
           key_dir="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$key_dir"
           test "$ASC_API_KEY_ID" = "RC7RDFPG6F"
@@ -140,5 +140,5 @@ jobs:
       - name: Clean temporary files
         if: always()
         run: |
-          rm -rf "$RUNNER_TEMP/tvallstream-testflight-265"
+          rm -rf "$RUNNER_TEMP/tvallstream-testflight-267"
           rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_RC7RDFPG6F.p8"
