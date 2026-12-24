@@ -224,7 +224,15 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     setState(() => _busy = true);
 
     try {
+      final wasSelected = item.id == _selectedId;
+
       await _service.delete(item);
+
+      if (wasSelected && mounted) {
+        setState(() => _busy = false);
+        Navigator.of(context).pop(true);
+        return;
+      }
 
       if (mounted) {
         await _load();
