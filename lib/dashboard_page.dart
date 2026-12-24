@@ -21,17 +21,27 @@ import 'welcome_page.dart';
 import 'stream_settings.dart';
 import 'parental_control.dart';
 import 'pin_dialog.dart';
+import 'subscription_identity.dart';
+import 'active_subscription.dart';
+import 'active_subscription_service.dart';
 
 class DashboardPage extends StatefulWidget {
   final String dnsUrl; final String username; final String password; final String expireDate; final String mac;
   final String initialSection;
   final bool fromHome;
   final String? startupChannelId;
-  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false, this.startupChannelId});
+  final int? subscriptionId;
+  final String? subscriptionRevision;
+  const DashboardPage({super.key, required this.mac, required this.dnsUrl, required this.username, required this.password, required this.expireDate, this.initialSection = 'live', this.fromHome = false, this.startupChannelId, this.subscriptionId, this.subscriptionRevision});
   @override State<DashboardPage> createState()=> _DState();
 }
 
 class _DState extends State<DashboardPage> {
+  SubscriptionIdentity get _identity => SubscriptionIdentity(
+    uid: _sessionUid ?? '',
+    mac: widget.mac,
+    subscriptionId: widget.subscriptionId,
+  );
   late final LivePlaybackController _live = LivePlaybackController(
     isAuthorized: () => mounted && !_leaving && _authorized &&
         !_licenseUnavailable && _dateValid && tab == 'live' &&
@@ -39,14 +49,17 @@ class _DState extends State<DashboardPage> {
     onChannelReady: (channel) {
       final id = _selectedLiveId;
       if (id != null && mounted && !_leaving) {
-        unawaited(_saveLastLive('last_live_v1_${_sessionUid}_${widget.mac}', id));
+        unawaited(_saveLastLive(_identity.lastLiveKey, id));
         _recordRecent(id);
       }
     },
   );
   final List<String> _recentIds = [];
   Future<void> _recentWrites = Future<void>.value();
-  String get _recentKey => 'recent_live_v1_${_sessionUid}_${widget.mac}_${Uri.encodeComponent(widget.dnsUrl)}_${Uri.encodeComponent(widget.username)}';
+  String get _recentKey => _identity.recentKey(
+    dnsUrl: widget.dnsUrl,
+    username: widget.username,
+  );
 
   Future<void> _loadRecents() async {
     final uid = _sessionUid;
@@ -487,7 +500,7 @@ class _DState extends State<DashboardPage> {
   DateTime _lastBack = DateTime.fromMillisecondsSinceEpoch(0);
   final categoryCtrl = ScrollController();
   final Set<String> favorites = {};
-  String get favoriteStorage => 'favorites_v1_${Supabase.instance.client.auth.currentUser?.id}_${widget.mac}';
+  String get favoriteStorage => _identity.favoritesKey;
   String itemKey(dynamic item) => '$tab:${item['stream_id'] ?? item['series_id'] ?? item['id']}';
   Future<void> loadFavorites() async {
     try {
@@ -581,6 +594,24 @@ class _DState extends State<DashboardPage> {
     } catch (_) { /* Local preferences unavailable. */ }
   }
 
+  Future<ActiveSubscriptionStatus> _checkAdditionalLicense(
+    String uid,
+  ) async {
+    final subscription = ActiveSubscription(
+      uid: uid,
+      mac: widget.mac,
+      subscriptionId: widget.subscriptionId,
+      dnsUrl: widget.dnsUrl,
+      username: widget.username,
+      password: widget.password,
+      expireDate: widget.expireDate,
+      revision: widget.subscriptionRevision,
+    );
+
+    return const ActiveSubscriptionService()
+        .check(subscription);
+  }
+
   Future<void> _checkLicense() async {
     if(_checking || _leaving || !mounted) return;
     _checking = true;
@@ -588,6 +619,30 @@ class _DState extends State<DashboardPage> {
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
       if(uid == null || uid != _sessionUid || !_dateValid) { _goBack(); return; }
+      if (widget.subscriptionId != null) {
+        final status = await _checkAdditionalLicense(uid);
+
+        if (!mounted || _leaving) return;
+
+        if (client.auth.currentUser?.id != uid) {
+          _goBack();
+          return;
+        }
+
+        if (status == ActiveSubscriptionStatus.unavailable) {
+          setState(() {
+            _authorized = false;
+            _licenseUnavailable = true;
+          });
+          await _live.stop();
+          return;
+        }
+
+        if (status != ActiveSubscriptionStatus.active) {
+          _goBack();
+          return;
+        }
+      } else {
       final row = await client.from('mac_users')
           .select('mac_address,dns_url,username,password,expire_date')
           .eq('auth_user_id', uid).maybeSingle()
@@ -599,6 +654,8 @@ class _DState extends State<DashboardPage> {
           row['password'] != widget.password || row['expire_date'] != widget.expireDate) {
         _goBack();
         return;
+      }
+
       }
       final recovering = _licenseUnavailable;
       _licenseAge..reset()..start();
@@ -652,7 +709,7 @@ class _DState extends State<DashboardPage> {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null || uid != _sessionUid || !_dateValid) return;
     final cache = ContentCache.instance;
-    cache.configure(identity: '$uid:${widget.mac}', dns: widget.dnsUrl,
+    cache.configure(identity: _identity.cacheIdentity, dns: widget.dnsUrl,
         username: widget.username, password: widget.password);
     final snapshot = !background && !force ? cache.get(t) : null;
     if (snapshot != null &&
@@ -1006,6 +1063,28 @@ class _DState extends State<DashboardPage> {
     final compact = size.height < 500 || size.width < 850;
     final sidebarWidth = (size.width * 0.24).clamp(120.0, 250.0).toDouble();
     final items = filtered;
+
+    bool isRealChannel(dynamic item) {
+      final name = (item['name'] ?? '').toString().trim();
+      return name.isNotEmpty &&
+          !RegExp(r'^#{2,}').hasMatch(name);
+    }
+
+    final categoryCounts = <String, int>{};
+    final channelNumbers = <int, int>{};
+    var totalChannels = 0;
+
+    for (final item in allItems) {
+      if (!isRealChannel(item)) continue;
+      final id = item['category_id'].toString();
+      categoryCounts.update(id, (n) => n + 1, ifAbsent: () => 1);
+    }
+
+    for (var i = 0; i < items.length; i++) {
+      if (isRealChannel(items[i])) {
+        channelNumbers[i] = ++totalChannels;
+      }
+    }
     final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
     final current = page.clamp(0, pages - 1).toInt();
     final visible = tab == 'live'
@@ -1054,12 +1133,12 @@ class _DState extends State<DashboardPage> {
             Expanded(child: _goldScrollbar(categoryCtrl, ListView(controller: categoryCtrl, children: [
               categoryTile('favorites', l.favorites, icon: Icons.star),
               if (tab == 'live') categoryTile('recent', _recentLabel(context), icon: Icons.history),
-              categoryTile('all', allLabel),
-              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
+              categoryTile('all', allLabel, count: categoryCounts.values.fold<int>(0, (sum, count) => sum + count)),
+              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString(), count: categoryCounts[c['category_id'].toString()] ?? 0),
             ]))),
           ]))),
           Expanded(child: Column(children: [
-            Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
+            Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${tab == 'live' ? totalChannels : items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error, style: const TextStyle(color: mutedText)), if (loadError.isNotEmpty) TextButton(style: tvButtonStyle, onPressed: _retryLoad, child: Text(l.retry))])) : _goldScrollbar(scrollCtrl, tab == 'live' ? ListView.builder(
               controller: scrollCtrl, itemExtent: 64, itemCount: visible.length,
@@ -1073,6 +1152,13 @@ class _DState extends State<DashboardPage> {
                     style: _listButtonStyle(selected),
                     onPressed: _switching ? null : () => _selectLive(item),
                     child: Row(children: [
+                      SizedBox(
+                        width: 38,
+                        child: Text(
+                          channelNumbers[i]?.toString() ?? '',
+                          style: const TextStyle(color: gold),
+                        ),
+                      ),
                       SizedBox(width: 30, height: 30, child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv)),
                       const SizedBox(width: 6),
                       Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
@@ -1101,7 +1187,14 @@ class _DState extends State<DashboardPage> {
                     Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
                   Expanded(child: SizedBox(width: double.infinity, child: TextButton(key: _zapFocusKey == itemKey(item) ? _zapTargetKey : null, focusNode: _zapFocusKey == itemKey(item) ? _zapTargetFocus : null, onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
                     Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: tab == 'vod' ? 280 : 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
-                    Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                    Text(
+                      channelNumbers[current * pageSize + i] == null
+                          ? name
+                          : '${channelNumbers[current * pageSize + i]}. $name',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
                   ])))),
                 ]));
               },
@@ -1142,7 +1235,7 @@ class _DState extends State<DashboardPage> {
        )),
        ]))))))));
   }
-  Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
+  Widget categoryTile(String id, String label, {IconData? icon, int? count}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
       if (tab != 'live' || event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
@@ -1154,6 +1247,10 @@ class _DState extends State<DashboardPage> {
       child: Row(children: [
         if (icon != null) ...[Icon(icon), const SizedBox(width: 6)],
         Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          Text(count.toString(), style: const TextStyle(color: gold)),
+        ],
         if (selCat == id) const Icon(Icons.check, size: 16),
       ]),
     )),
