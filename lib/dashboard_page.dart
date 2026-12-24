@@ -1099,7 +1099,7 @@ class _DState extends State<DashboardPage> {
             Expanded(child: _goldScrollbar(categoryCtrl, ListView(controller: categoryCtrl, children: [
               categoryTile('favorites', l.favorites, icon: Icons.star),
               if (tab == 'live') categoryTile('recent', _recentLabel(context), icon: Icons.history),
-              categoryTile('all', allLabel),
+              categoryTile('all', allLabel, count: categoryCounts.values.fold<int>(0, (sum, count) => sum + count)),
               for (final c in categories)
                 categoryTile(
                   c['category_id'].toString(),
