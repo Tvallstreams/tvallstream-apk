@@ -1,5 +1,5 @@
 
-name: Build TVAllstream Android 262 FINAL AAB
+name: Build TVAllstream Android 267 FINAL AAB
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-262-android-circular-zapping'
+    if: github.ref == 'refs/heads/build-267-googleplay-release'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -88,12 +88,24 @@ jobs:
             flutter create --platforms=android --project-name tvallstream --org com.example --no-pub .
           fi
 
+      - name: Install native Android auto start
+        run: |
+          set -euo pipefail
+          target=android/app/src/main/kotlin/com/example/tvallstream
+          mkdir -p "$target"
+          cp android_native/MainActivity.kt "$target/MainActivity.kt"
+          cp android_native/BootReceiver.kt "$target/BootReceiver.kt"
+          test -s "$target/MainActivity.kt"
+          test -s "$target/BootReceiver.kt"
+
       - name: Configure Android manifest
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'MANIFEST'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-feature android:name="android.software.leanback" android:required="false" />
               <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
               <application android:label="TVAllstream Player"
@@ -118,6 +130,14 @@ jobs:
                           <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <receiver
+                      android:name="com.example.tvallstream.BootReceiver"
+                      android:enabled="true"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                      </intent-filter>
+                  </receiver>
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
               <queries>
@@ -277,22 +297,22 @@ jobs:
 
           flutter build appbundle \
             --release \
-            --build-number=262 \
-            --build-name=1.0.262 \
+            --build-number=267 \
+            --build-name=1.0.267 \
             --no-tree-shake-icons \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
           mkdir -p dist
 
           cp build/app/outputs/bundle/release/app-release.aab \
-            dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab
+            dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab
 
       - name: Verify AAB signature
         shell: bash
         run: |
           set -euo pipefail
 
-          aab="dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab"
+          aab="dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab"
 
           jarsigner -verify "$aab"
 
@@ -316,7 +336,7 @@ jobs:
           python3 - <<'PY'
           from zipfile import ZipFile
 
-          path = 'dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab'
+          path = 'dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab'
 
           with ZipFile(path) as z:
               architectures = {
@@ -338,7 +358,7 @@ jobs:
       - name: Upload signed Google Play AAB
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-262-GOOGLEPLAY-FINAL-AAB
-          path: dist/TVAllstream-BUILD-262-GOOGLEPLAY-FINAL.aab
+          name: TVAllstream-BUILD-267-GOOGLEPLAY-FINAL-AAB
+          path: dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab
           if-no-files-found: error
           retention-days: 30
