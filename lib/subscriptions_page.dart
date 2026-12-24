@@ -218,6 +218,34 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     }
   }
 
+  Future<void> _delete(ManagedSubscription item) async {
+    if (_busy || _loading) return;
+
+    setState(() => _busy = true);
+
+    try {
+      await _service.delete(item);
+
+      if (mounted) {
+        await _load();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _label('Servico indisponivel', 'Service unavailable'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _select(ManagedSubscription item) async {
     if (!item.active || item.id < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -381,6 +409,13 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                       ? _label('Selecionada', 'Selected')
                       : _label('Selecionar', 'Select'),
                 ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                style: _buttonStyle,
+                onPressed: _busy ? null : () => _delete(item),
+                child: Text(_label('Eliminar', 'Delete')),
+                
               ),
             ],
           ),

@@ -1027,6 +1027,30 @@ class _DState extends State<DashboardPage> {
     final compact = size.height < 500 || size.width < 850;
     final sidebarWidth = (size.width * 0.24).clamp(120.0, 250.0).toDouble();
     final items = filtered;
+
+    bool isRealChannel(dynamic item) {
+      final name = (item['name'] ?? '').toString().trim();
+      return name.isNotEmpty &&
+          !RegExp(r'^#{2,}').hasMatch(name);
+    }
+
+    final categoryCounts = <String, int>{};
+    final channelNumbers = <int, int>{};
+    var totalChannels = 0;
+
+    {
+      for (final item in allItems) {
+        if (!isRealChannel(item)) continue;
+        final id = item['category_id'].toString();
+        categoryCounts.update(id, (n) => n + 1, ifAbsent: () => 1);
+      }
+
+      for (var i = 0; i < items.length; i++) {
+        if (isRealChannel(items[i])) {
+          channelNumbers[i] = ++totalChannels;
+        }
+      }
+    }
     final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
     final current = page.clamp(0, pages - 1).toInt();
     final visible = tab == 'live'
@@ -1076,11 +1100,16 @@ class _DState extends State<DashboardPage> {
               categoryTile('favorites', l.favorites, icon: Icons.star),
               if (tab == 'live') categoryTile('recent', _recentLabel(context), icon: Icons.history),
               categoryTile('all', allLabel),
-              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
+              for (final c in categories)
+                categoryTile(
+                  c['category_id'].toString(),
+                  (c['category_name'] ?? '').toString(),
+                  count: categoryCounts[c['category_id'].toString()] ?? 0,
+                ),
             ]))),
           ]))),
           Expanded(child: Column(children: [
-            Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${items.length}', style: const TextStyle(color: gold, fontSize: 18))),
+            Padding(padding: EdgeInsets.all(compact ? 4 : 10), child: Text('$section · ${tab == 'live' ? totalChannels : items.length}', style: const TextStyle(color: gold, fontSize: 18))),
             if (loadError.isNotEmpty) Padding(padding: const EdgeInsets.all(6), child: Text(loadError, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent))),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator(color: gold)) : visible.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(loadError.isEmpty ? '0' : l.error, style: const TextStyle(color: mutedText)), if (loadError.isNotEmpty) TextButton(style: tvButtonStyle, onPressed: _retryLoad, child: Text(l.retry))])) : _goldScrollbar(scrollCtrl, tab == 'live' ? ListView.builder(
               controller: scrollCtrl, itemExtent: 64, itemCount: visible.length,
@@ -1116,6 +1145,13 @@ class _DState extends State<DashboardPage> {
                     style: _listButtonStyle(selected),
                     onPressed: _switching ? null : () => _selectLive(item),
                     child: Row(children: [
+                      SizedBox(
+                        width: 38,
+                        child: Text(
+                          channelNumbers[i]?.toString() ?? '',
+                          style: const TextStyle(color: gold),
+                        ),
+                      ),
                       SizedBox(width: 30, height: 30, child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv)),
                       const SizedBox(width: 6),
                       Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
@@ -1144,7 +1180,14 @@ class _DState extends State<DashboardPage> {
                     Align(alignment: Alignment.topRight, child: IconButton(style: tvButtonStyle, visualDensity: VisualDensity.compact, tooltip: l.favorites, onPressed: () => toggleFavorite(item), icon: Icon(favorites.contains(itemKey(item)) ? Icons.star : Icons.star_border))),
                   Expanded(child: SizedBox(width: double.infinity, child: TextButton(key: _zapFocusKey == itemKey(item) ? _zapTargetKey : null, focusNode: _zapFocusKey == itemKey(item) ? _zapTargetFocus : null, onPressed: () => _open(item), style: tvButtonStyle, child: Column(children: [
                     Expanded(child: Padding(padding: const EdgeInsets.all(8), child: image.startsWith('http') ? Image.network(image, cacheWidth: tab == 'vod' ? 280 : 240, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv))),
-                    Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                                        Text(
+                      channelNumbers[current * pageSize + i] == null
+                          ? name
+                          : '${channelNumbers[current * pageSize + i]}. $name',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
                   ])))),
                 ]));
               },
@@ -1185,7 +1228,7 @@ class _DState extends State<DashboardPage> {
        )),
        ]))))))));
   }
-  Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
+  Widget categoryTile(String id, String label, {IconData? icon, int? count}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
       if (tab != 'live' || event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
@@ -1197,6 +1240,10 @@ class _DState extends State<DashboardPage> {
       child: Row(children: [
         if (icon != null) ...[Icon(icon), const SizedBox(width: 6)],
         Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          Text(count.toString(), style: const TextStyle(color: gold)),
+        ],
         if (selCat == id) const Icon(Icons.check, size: 16),
       ]),
     )),

@@ -1,3 +1,4 @@
+import 'subscription_deleted_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'device_identity.dart';
 import 'subscription_draft_storage.dart';
@@ -24,6 +25,50 @@ class ManagedSubscription {
 
 class SubscriptionManagementService {
   const SubscriptionManagementService();
+
+  Future<void> delete(ManagedSubscription item) async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    final mac = await DeviceIdentity.getFixedMac();
+
+    if (uid == null ||
+        mac == null ||
+        mac.trim().isEmpty ||
+        client.auth.currentUser?.id != uid) {
+      throw StateError('Session unavailable');
+    }
+
+    const storage = SubscriptionDraftStorage();
+    const deletedStorage = SubscriptionDeletedStorage();
+
+    final drafts = await storage.read(uid: uid, mac: mac);
+    final deleted = await deletedStorage.read(uid: uid, mac: mac);
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+
+    if (item.id >= 0) {
+      deleted.add(item.id);
+      await deletedStorage.save(
+        uid: uid,
+        mac: mac,
+        ids: deleted,
+      );
+    }
+
+    drafts.removeWhere((draft) => draft['id'] == item.id);
+
+    await storage.save(
+      uid: uid,
+      mac: mac,
+      items: drafts,
+    );
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+  }
 
   Future<List<ManagedSubscription>> list() async {
     final client = Supabase.instance.client;
@@ -95,6 +140,10 @@ class SubscriptionManagementService {
     final reconciled = <Map<String, dynamic>>[];
     var changed = false;
 
+    const deletedStorage = SubscriptionDeletedStorage();
+    final deleted = await deletedStorage.read(uid: uid, mac: mac);
+    var deletedChanged = false;
+
     for (final draft in drafts) {
       final id = draft['id'] as int;
 
@@ -151,6 +200,12 @@ class SubscriptionManagementService {
       final authorized = matches.length == 1 ? matches.single : null;
 
       final displayId = authorized?.id ?? id;
+
+      if (authorized != null && authorized.active &&
+          draft['confirmed'] != true &&
+          deleted.remove(authorized.id)) {
+        deletedChanged = true;
+      }
 
       if (id < 0 && authorized != null) {
         final existing = drafts.any((other) => other['id'] == displayId);
@@ -209,6 +264,20 @@ class SubscriptionManagementService {
       throw StateError('Session changed');
     }
 
-    return List.unmodifiable(merged);
+    if (deletedChanged) {
+      await deletedStorage.save(
+        uid: uid,
+        mac: mac,
+        ids: deleted,
+      );
+    }
+
+    if (client.auth.currentUser?.id != uid) {
+      throw StateError('Session changed');
+    }
+
+    return List.unmodifiable(
+      merged.where((item) => !deleted.contains(item.id)),
+    );
   }
 }
