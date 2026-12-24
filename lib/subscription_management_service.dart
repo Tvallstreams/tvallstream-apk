@@ -10,6 +10,7 @@ class ManagedSubscription {
   final String password;
   final String dnsUrl;
   final bool active;
+  final String? configRevision;
 
   const ManagedSubscription({
     required this.id,
@@ -18,6 +19,7 @@ class ManagedSubscription {
     required this.password,
     required this.dnsUrl,
     required this.active,
+    this.configRevision,
   });
 
   bool get isPrimary => id == 0;
@@ -49,11 +51,17 @@ class SubscriptionManagementService {
     }
 
     if (item.id >= 0) {
-      deleted.add(item.id);
+      final revision = item.configRevision;
+
+      if (revision == null || revision.isEmpty) {
+        throw StateError('Configuration revision unavailable');
+      }
+
+      deleted[item.id] = revision;
       await deletedStorage.save(
         uid: uid,
         mac: mac,
-        ids: deleted,
+        revisions: deleted,
       );
     }
 
@@ -90,6 +98,20 @@ class SubscriptionManagementService {
       throw StateError('Subscriptions unavailable');
     }
 
+    final revisionRows = await client
+        .rpc('app_consultar_config_revisions', params: {'p_mac': mac})
+        .timeout(const Duration(seconds: 15));
+
+    if (revisionRows is! List ||
+        client.auth.currentUser?.id != uid) {
+      throw StateError('Configuration revisions unavailable');
+    }
+
+    final revisions = <int, String>{
+      for (final row in revisionRows)
+        row['id'] as int: row['config_revision'] as String,
+    };
+
     final items = <ManagedSubscription>[];
 
     for (final raw in rows) {
@@ -120,6 +142,7 @@ class SubscriptionManagementService {
           password: password,
           dnsUrl: row['dns_url'] as String,
           active: state == 'active',
+          configRevision: revisions[id],
         ),
       );
     }
@@ -146,6 +169,13 @@ class SubscriptionManagementService {
 
     for (final draft in drafts) {
       final id = draft['id'] as int;
+
+      if (id >= 0 &&
+          draft['confirmed'] == true &&
+          !items.any((item) => item.id == id)) {
+        changed = true;
+        continue;
+      }
 
       if (id >= 0 && draft['confirmed'] == true) {
         final current = items.where((item) => item.id == id).toList();
@@ -177,6 +207,7 @@ class SubscriptionManagementService {
             password: item.password,
             dnsUrl: item.dnsUrl,
             active: item.active,
+            configRevision: item.configRevision,
           );
 
           continue;
@@ -203,7 +234,7 @@ class SubscriptionManagementService {
 
       if (authorized != null && authorized.active &&
           draft['confirmed'] != true &&
-          deleted.remove(authorized.id)) {
+          deleted.remove(authorized.id) != null) {
         deletedChanged = true;
       }
 
@@ -237,6 +268,7 @@ class SubscriptionManagementService {
         password: password,
         dnsUrl: dns,
         active: authorized?.active ?? false,
+        configRevision: authorized?.configRevision,
       );
 
       final index = merged.indexWhere((item) => item.id == displayId);
@@ -268,7 +300,7 @@ class SubscriptionManagementService {
       await deletedStorage.save(
         uid: uid,
         mac: mac,
-        ids: deleted,
+        revisions: deleted,
       );
     }
 
@@ -277,7 +309,11 @@ class SubscriptionManagementService {
     }
 
     return List.unmodifiable(
-      merged.where((item) => !deleted.contains(item.id)),
+      merged.where(
+        (item) =>
+            !deleted.containsKey(item.id) ||
+            deleted[item.id] != item.configRevision,
+      ),
     );
   }
 }
