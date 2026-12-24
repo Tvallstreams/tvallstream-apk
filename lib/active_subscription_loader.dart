@@ -1,3 +1,4 @@
+import 'subscription_management_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'active_subscription.dart';
@@ -50,6 +51,21 @@ class ActiveSubscriptionLoader {
       );
 
       if (client.auth.currentUser?.id != uid) {
+        return invalid;
+      }
+
+      final availableSubscriptions =
+          await const SubscriptionManagementService().list();
+
+      if (client.auth.currentUser?.id != uid) {
+        return invalid;
+      }
+
+      final selectedId = id ?? 0;
+
+      if (!availableSubscriptions.any(
+        (item) => item.id == selectedId,
+      )) {
         return invalid;
       }
 
