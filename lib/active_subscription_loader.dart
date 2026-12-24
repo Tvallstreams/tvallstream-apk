@@ -1,4 +1,3 @@
-import 'subscription_deleted_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'active_subscription.dart';
@@ -51,19 +50,6 @@ class ActiveSubscriptionLoader {
       );
 
       if (client.auth.currentUser?.id != uid) {
-        return invalid;
-      }
-
-      final deleted = await const SubscriptionDeletedStorage().read(
-        uid: uid,
-        mac: primary.mac,
-      );
-
-      if (client.auth.currentUser?.id != uid) {
-        return invalid;
-      }
-
-      if (deleted.contains(id ?? 0)) {
         return invalid;
       }
 
