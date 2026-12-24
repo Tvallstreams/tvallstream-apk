@@ -110,7 +110,7 @@ class TvAllStreamApp extends StatelessWidget {
           scaffoldBackgroundColor:
               const Color(0xFF0A0A0A),
         ),
-        builder: (context, child) => (Platform.isAndroid || Platform.isIOS)
+        builder: (context, child) => Platform.isAndroid
             ? _SubscriptionNotices(
                 child: child ?? const SizedBox.shrink(),
               )

@@ -906,7 +906,7 @@ class _WState extends State<WelcomePage> {
                                   ),
                                   child: Column(
                                     children: [
-                                      if (isAndroid) ...[
+                                      if (isAndroid || Platform.isIOS) ...[
                                         Text(
                                           t.deviceMac,
                                           style: const TextStyle(
