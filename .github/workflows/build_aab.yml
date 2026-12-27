@@ -1,5 +1,5 @@
 
-name: Build TVAllstream Android 267 FINAL AAB
+name: Build TVAllstream Android 269 FINAL AAB
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/build-267-googleplay-release'
+    if: github.ref == 'refs/heads/build-269-googleplay-release'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -115,6 +115,7 @@ jobs:
                   android:allowBackup="false"
                   android:fullBackupContent="false"
                   android:usesCleartextTraffic="true">
+                  <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
                   <activity android:name="com.example.tvallstream.MainActivity"
                       android:exported="true"
                       android:launchMode="singleTop"
@@ -297,22 +298,22 @@ jobs:
 
           flutter build appbundle \
             --release \
-            --build-number=267 \
-            --build-name=1.0.267 \
+            --build-number=269 \
+            --build-name=1.0.269 \
             --no-tree-shake-icons \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
           mkdir -p dist
 
           cp build/app/outputs/bundle/release/app-release.aab \
-            dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab
+            dist/TVAllstream-BUILD-269-GOOGLEPLAY-FINAL.aab
 
       - name: Verify AAB signature
         shell: bash
         run: |
           set -euo pipefail
 
-          aab="dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab"
+          aab="dist/TVAllstream-BUILD-269-GOOGLEPLAY-FINAL.aab"
 
           jarsigner -verify "$aab"
 
@@ -336,7 +337,7 @@ jobs:
           python3 - <<'PY'
           from zipfile import ZipFile
 
-          path = 'dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab'
+          path = 'dist/TVAllstream-BUILD-269-GOOGLEPLAY-FINAL.aab'
 
           with ZipFile(path) as z:
               architectures = {
@@ -358,7 +359,7 @@ jobs:
       - name: Upload signed Google Play AAB
         uses: actions/upload-artifact@v4
         with:
-          name: TVAllstream-BUILD-267-GOOGLEPLAY-FINAL-AAB
-          path: dist/TVAllstream-BUILD-267-GOOGLEPLAY-FINAL.aab
+          name: TVAllstream-BUILD-269-GOOGLEPLAY-FINAL-AAB
+          path: dist/TVAllstream-BUILD-269-GOOGLEPLAY-FINAL.aab
           if-no-files-found: error
           retention-days: 30
