@@ -1,4 +1,4 @@
-// dashboard_page.dart - BUILD 254 ANDROID TEST 03
+// dashboard_page.dart - BUILD 269 CHANNEL NUMBERING TEST 01
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -734,6 +734,42 @@ class _DState extends State<DashboardPage> {
       finally { if (generation == _loadGeneration) _refreshing = false; }
   }
 
+  // Full-catalog positions and totals, independent of the current search/filter.
+  // Cache by the actual list instance; each catalog reload replaces allItems.
+  List? _numberedCatalog;
+  String? _numberedTab;
+  final Map<dynamic, int> _catalogChannelNumbers = Map<dynamic, int>.identity();
+  final Map<String, int> _catalogCategoryTotals = {};
+  final Map<String, int> _catalogFavoriteKeys = {};
+  final Set<String> _catalogLiveIds = {};
+
+  void _refreshCatalogCounts() {
+    if (identical(_numberedCatalog, allItems) && _numberedTab == tab) return;
+    _catalogChannelNumbers.clear();
+    _catalogCategoryTotals.clear();
+    _catalogFavoriteKeys.clear();
+    _catalogLiveIds.clear();
+    for (var index = 0; index < allItems.length; index++) {
+      final item = allItems[index];
+      final categoryId = (item['category_id'] ?? '').toString();
+      _catalogCategoryTotals.update(categoryId, (count) => count + 1, ifAbsent: () => 1);
+      _catalogFavoriteKeys.update(itemKey(item), (count) => count + 1, ifAbsent: () => 1);
+      if (tab == 'live') {
+        _catalogChannelNumbers[item] = index + 1;
+        _catalogLiveIds.add(_liveId(item));
+      }
+    }
+    _numberedCatalog = allItems;
+    _numberedTab = tab;
+  }
+
+  int get _catalogFavoriteTotal => favorites.fold<int>(
+    0, (total, key) => total + (_catalogFavoriteKeys[key] ?? 0),
+  );
+
+  int get _catalogRecentTotal =>
+      _recentIds.where(_catalogLiveIds.contains).length;
+
   List? _filteredCache;
   List get filtered => _filteredCache ??= _filterItems();
   List _filterItems() {
@@ -1027,6 +1063,7 @@ class _DState extends State<DashboardPage> {
     final compact = size.height < 500 || size.width < 850;
     final sidebarWidth = (size.width * 0.24).clamp(120.0, 250.0).toDouble();
     final items = filtered;
+    _refreshCatalogCounts();
     final pages = items.isEmpty ? 1 : (items.length / pageSize).ceil();
     final current = page.clamp(0, pages - 1).toInt();
     final visible = tab == 'live'
@@ -1073,10 +1110,14 @@ class _DState extends State<DashboardPage> {
           SizedBox(width: sidebarWidth, child: ColoredBox(color: panel, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(padding: EdgeInsets.all(compact ? 8 : 16), child: Text(l.categories.toUpperCase(), style: const TextStyle(color: gold, fontWeight: FontWeight.bold))),
             Expanded(child: _goldScrollbar(categoryCtrl, ListView(controller: categoryCtrl, children: [
-              categoryTile('favorites', l.favorites, icon: Icons.star),
-              if (tab == 'live') categoryTile('recent', _recentLabel(context), icon: Icons.history),
-              categoryTile('all', allLabel),
-              for (final c in categories) categoryTile(c['category_id'].toString(), (c['category_name'] ?? '').toString()),
+              categoryTile('favorites', l.favorites, count: _catalogFavoriteTotal, icon: Icons.star),
+              if (tab == 'live') categoryTile('recent', _recentLabel(context), count: _catalogRecentTotal, icon: Icons.history),
+              categoryTile('all', allLabel, count: allItems.length),
+              for (final c in categories) categoryTile(
+                c['category_id'].toString(),
+                (c['category_name'] ?? '').toString(),
+                count: _catalogCategoryTotals[c['category_id'].toString()] ?? 0,
+              ),
             ]))),
           ]))),
           Expanded(child: Column(children: [
@@ -1116,6 +1157,13 @@ class _DState extends State<DashboardPage> {
                     style: _listButtonStyle(selected),
                     onPressed: _switching ? null : () => _selectLive(item),
                     child: Row(children: [
+                      SizedBox(width: compact ? 36 : 42, child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text((_catalogChannelNumbers[item] ?? '').toString(),
+                          style: const TextStyle(color: gold, fontSize: 13, fontWeight: FontWeight.w600)),
+                      )),
+                      const SizedBox(width: 6),
                       SizedBox(width: 30, height: 30, child: image.startsWith('http') ? Image.network(image, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.tv)) : const Icon(Icons.tv)),
                       const SizedBox(width: 6),
                       Expanded(child: Text((item['name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
@@ -1185,19 +1233,29 @@ class _DState extends State<DashboardPage> {
        )),
        ]))))))));
   }
-  Widget categoryTile(String id, String label, {IconData? icon}) => Padding(
+  Widget categoryTile(String id, String label, {required int count, IconData? icon}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
       if (tab != 'live' || event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
       if (event is KeyDownEvent) _focusFirstLive();
       return KeyEventResult.handled;
     }, child: TextButton(
-      style: _listButtonStyle(selCat == id),
+      style: MediaQuery.sizeOf(context).width < 850
+          ? _listButtonStyle(selCat == id).copyWith(
+              padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6, vertical: 8)))
+          : _listButtonStyle(selCat == id),
       onPressed: () => selectCategory(id),
       child: Row(children: [
-        if (icon != null) ...[Icon(icon), const SizedBox(width: 6)],
+        if (icon != null) ...[
+          Icon(icon, size: MediaQuery.sizeOf(context).width < 850 ? 18 : 24),
+          const SizedBox(width: 6),
+        ],
         Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis)),
-        if (selCat == id) const Icon(Icons.check, size: 16),
+        const SizedBox(width: 4),
+        Text(count.toString(), maxLines: 1,
+          style: const TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w600)),
+        const SizedBox(width: 4),
+        SizedBox(width: 16, child: selCat == id ? const Icon(Icons.check, size: 16) : null),
       ]),
     )),
   );
